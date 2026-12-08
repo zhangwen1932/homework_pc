@@ -53,11 +53,11 @@ export default function App() {
   }, [])
 
   const handleSend = useCallback(
-    async (text: string) => {
-      setMessages((prev) => [...prev, { id: uid('msg'), role: 'user', content: text }])
+    async (text: string, image?: string) => {
+      setMessages((prev) => [...prev, { id: uid('msg'), role: 'user', content: text, image }])
       setBusy(true)
       try {
-        const result = await runAgent(text, { date: dateKey })
+        const result = await runAgent(text, { date: dateKey }, image)
         console.log('result', result);
         setMessages((prev) => [
           ...prev,

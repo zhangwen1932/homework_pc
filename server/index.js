@@ -30,7 +30,7 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json({ limit: '2mb' }))
+app.use(express.json({ limit: '8mb' }))
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, uptime: process.uptime(), model: getLlmConfig().model })

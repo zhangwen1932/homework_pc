@@ -13,9 +13,14 @@ export interface ToolCall {
   }
 }
 
+/** 多模态消息内容段（文字 + 图片），兼容 OpenAI vision 格式 */
+export type LlmContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | null
+  content: string | LlmContentPart[] | null
   tool_calls?: ToolCall[]
   tool_call_id?: string
 }

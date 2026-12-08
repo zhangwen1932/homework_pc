@@ -34,6 +34,8 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  /** 用户消息附带的图片（dataURL），用于气泡回显 */
+  image?: string
   trace?: ToolTraceItem[]
   mode?: AgentMode
   tone?: 'normal' | 'error'
