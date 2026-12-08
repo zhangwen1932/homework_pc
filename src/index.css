@@ -358,6 +358,20 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* ---------- 日历圈注 ---------- */
+
+/* DatePicker 单元格：有数据的日期用圆圈框住数字 */
+.date-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.date-cell .ant-picker-cell-inner {
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+}
+
 @media (max-width: 980px) {
   .layout {
     grid-template-columns: 1fr;

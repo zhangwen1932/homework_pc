@@ -45,6 +45,13 @@ export default function App() {
     })
   }, [dateKey])
 
+  /** 拉取哪些日期有数据，供日历圈注回显 */
+  useEffect(() => {
+    homeworkStore.refreshDateCounts().catch((error) => {
+      console.error('加载日期数据失败', error)
+    })
+  }, [])
+
   const handleSend = useCallback(
     async (text: string) => {
       setMessages((prev) => [...prev, { id: uid('msg'), role: 'user', content: text }])

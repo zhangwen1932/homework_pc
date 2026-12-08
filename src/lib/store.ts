@@ -15,8 +15,16 @@ export function uid(prefix = 'id'): string {
 /** 前端内存缓存；真实数据源是后端 SQLite（/api/homework），写操作先落库再刷新缓存 */
 let db: HomeworkDB = {}
 
+/** 日期 → 该日作业条数，用于日历圈注回显（数据源 /api/homework/dates） */
+let dateCounts: Record<string, number> = {}
+
 function commit(next: HomeworkDB) {
   db = next
+  listeners.forEach((listener) => listener())
+}
+
+function commitDateCounts(next: Record<string, number>) {
+  dateCounts = next
   listeners.forEach((listener) => listener())
 }
 
@@ -47,6 +55,21 @@ export const homeworkStore = {
     return db[date] ?? EMPTY
   },
 
+  /** 读「哪些日期有数据」缓存（同步），需要最新数据时先调用 refreshDateCounts */
+  getDateCounts(): Record<string, number> {
+    return dateCounts
+  },
+
+  /** 从后端拉取哪些日期有数据，供日历圈注回显 */
+  async refreshDateCounts(): Promise<void> {
+    const { dates } = await request<{ dates: Array<{ date: string; count: number }> }>(
+      '/api/homework/dates',
+    )
+    const next: Record<string, number> = {}
+    for (const { date, count } of dates) next[date] = count
+    commitDateCounts(next)
+  },
+
   /** 从后端拉取某一天的数据并刷新缓存；所有工具的读写都经过这里，保证界面与管理后台一致 */
   async refreshDate(date: string): Promise<HomeworkItem[]> {
     const { items } = await request<{ items: HomeworkItem[] }>(`/api/homework?date=${date}`)
@@ -61,6 +84,7 @@ export const homeworkStore = {
       body: JSON.stringify(payload),
     })
     await homeworkStore.refreshDate(item.date)
+    void homeworkStore.refreshDateCounts()
     return item
   },
 
@@ -70,6 +94,7 @@ export const homeworkStore = {
       body: JSON.stringify(changes),
     })
     await homeworkStore.refreshDate(item.date)
+    void homeworkStore.refreshDateCounts()
     return item
   },
 
@@ -78,6 +103,7 @@ export const homeworkStore = {
       method: 'DELETE',
     })
     await homeworkStore.refreshDate(removed.date)
+    void homeworkStore.refreshDateCounts()
     return removed
   },
 
@@ -89,10 +115,16 @@ export const homeworkStore = {
       await request(`/api/homework/${id}`, { method: 'DELETE' })
     }
     commit({})
+    commitDateCounts({})
   },
 }
 
 /** 订阅某一天的作业列表 */
 export function useHomework(date: string): HomeworkItem[] {
   return useSyncExternalStore(subscribe, () => homeworkStore.getByDate(date))
+}
+
+/** 订阅「哪些日期有数据」（日期 → 条数），用于日历圈注回显 */
+export function useHomeworkDates(): Record<string, number> {
+  return useSyncExternalStore(subscribe, () => homeworkStore.getDateCounts())
 }

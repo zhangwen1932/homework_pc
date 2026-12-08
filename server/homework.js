@@ -50,6 +50,11 @@ export function homeworkRouter() {
     res.json({ ok: true, data: homeworkStore.getAll() })
   })
 
+  /** GET /api/homework/dates：哪些日期有数据（按日期分组计数），供前端日历打点回显 */
+  router.get('/dates', (_req, res) => {
+    res.json({ ok: true, dates: homeworkStore.getDateCounts() })
+  })
+
   /** GET /api/homework/summary?date=YYYY-MM-DD：当日完成情况统计 */
   router.get('/summary', (req, res) => {
     const date = resolveDate(req.query.date)

@@ -71,6 +71,7 @@ const insertStmt = db.prepare(
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
 const byDateStmt = db.prepare('SELECT * FROM homework WHERE date = ? ORDER BY rowid')
 const allStmt = db.prepare('SELECT * FROM homework ORDER BY rowid')
+const dateCountStmt = db.prepare('SELECT date, COUNT(*) AS count FROM homework GROUP BY date ORDER BY date')
 const deleteStmt = db.prepare('DELETE FROM homework WHERE id = ?')
 
 /** patch 支持修改的字段：JS 属性名 → 数据库列名 */
@@ -96,6 +97,11 @@ export const homeworkStore = {
 
   getByDate(date) {
     return byDateStmt.all(date).map(toItem)
+  },
+
+  /** 数据库里有哪些日期有数据：[{ date: 'YYYY-MM-DD', count }]，供日历打点回显 */
+  getDateCounts() {
+    return dateCountStmt.all().map((row) => ({ date: row.date, count: Number(row.count) }))
   },
 
   findById(id) {

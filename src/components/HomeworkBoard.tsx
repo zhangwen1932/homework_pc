@@ -3,6 +3,7 @@ import { Button, DatePicker, Empty, Popconfirm, Progress, Statistic, Tag } from 
 import dayjs from 'dayjs'
 import type { CSSProperties } from 'react'
 import { humanizeMinutes, todayKey } from '../lib/date'
+import { homeworkStore, useHomeworkDates } from '../lib/store'
 import { STATUS_LABELS } from '../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../types'
 
@@ -49,6 +50,8 @@ export default function HomeworkBoard({
   const doing = items.filter((item) => item.status === 'doing').length
   const rate = items.length ? Math.round((done / items.length) * 100) : 0
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
+  /** 哪些日期有数据（日历圈注） */
+  const dateCounts = useHomeworkDates()
 
   const groups = new Map<string, HomeworkItem[]>()
   for (const item of items) {
@@ -67,6 +70,21 @@ export default function HomeworkBoard({
         <DatePicker
           value={dayjs(dateKey)}
           allowClear={false}
+          cellRender={(current, info) => {
+            if (info.type !== 'date' || !dayjs.isDayjs(current)) return info.originNode
+            const key = current.format('YYYY-MM-DD')
+            const count = dateCounts[key]
+            if (!count) return info.originNode
+            /** 有数据的日期：圈住日期数字 */
+            return (
+              <div className="date-cell" title={`${key} 有 ${count} 条作业`}>
+                {info.originNode}
+              </div>
+            )
+          }}
+          onOpenChange={(open) => {
+            if (open) void homeworkStore.refreshDateCounts()
+          }}
           onChange={(date) => {
             if (!date) return
             const delta = date.diff(dayjs(dateKey), 'day')
