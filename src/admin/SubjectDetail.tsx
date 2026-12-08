@@ -1,0 +1,161 @@
+import { ArrowLeftOutlined } from '@ant-design/icons'
+import { Button, Image, Statistic, Table, Tag } from 'antd'
+import type { TableProps } from 'antd'
+import { useMemo } from 'react'
+import { humanizeMinutes } from '../lib/date'
+import type { HomeworkItem, HomeworkStatus } from '../types'
+
+const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
+  todo: 'default',
+  doing: 'gold',
+  done: 'success',
+}
+
+const STATUS_TEXT: Record<HomeworkStatus, string> = {
+  todo: '未开始',
+  doing: '进行中',
+  done: '已完成',
+}
+
+interface SubjectDetailProps {
+  /** 学科名，如「数学」 */
+  subject: string
+  /** 当前作业本名称（孩子名），用于标题展示 */
+  bookName?: string
+  /** 该学科下的全部作业记录（已按当前作业本过滤） */
+  items: HomeworkItem[]
+  onBack: () => void
+}
+
+function formatClock(ts: number) {
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const columns: TableProps<HomeworkItem>['columns'] = [
+  { title: '日期', dataIndex: 'date', width: 110 },
+  {
+    title: '作业内容',
+    dataIndex: 'title',
+    className: 'cell-title',
+    render: (_, item) => (
+      <div className="subject-item-cell">
+        <div className="subject-item-title">{item.title}</div>
+        {item.note && <div className="subject-item-note">{item.note}</div>}
+        {item.images?.length ? (
+          <div className="subject-item-images">
+            <Image.PreviewGroup items={item.images}>
+              {item.images.map((src, idx) => (
+                <Image key={idx} src={src} width={36} height={36} style={{ objectFit: 'cover', borderRadius: 6 }} />
+              ))}
+            </Image.PreviewGroup>
+          </div>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    title: '状态',
+    dataIndex: 'status',
+    width: 90,
+    render: (status: HomeworkStatus) => <Tag color={STATUS_TAG_COLOR[status]}>{STATUS_TEXT[status]}</Tag>,
+  },
+  {
+    title: '预计用时',
+    width: 90,
+    render: (_, item) => (item.estimatedMinutes ? humanizeMinutes(item.estimatedMinutes) : '—'),
+  },
+  {
+    title: '实际用时',
+    width: 90,
+    render: (_, item) => (item.actualMinutes ? humanizeMinutes(item.actualMinutes) : '—'),
+  },
+  {
+    title: '开始 / 完成',
+    width: 180,
+    render: (_, item) =>
+      item.startedAt || item.completedAt
+        ? `${item.startedAt ? formatClock(item.startedAt) : '—'} ~ ${item.completedAt ? formatClock(item.completedAt) : '—'}`
+        : '—',
+  },
+]
+
+/** 家长端学科详情页：展示某本作业本某个学科的全部作业内容、完成情况与用时 */
+export default function SubjectDetail({ subject, bookName, items, onBack }: SubjectDetailProps) {
+  const sorted = useMemo(
+    () => [...items].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
+    [items],
+  )
+  const stat = useMemo(() => {
+    const done = items.filter((item) => item.status === 'done').length
+    const doing = items.filter((item) => item.status === 'doing').length
+    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
+    const days = new Set(items.map((item) => item.date)).size
+    return {
+      total: items.length,
+      done,
+      doing,
+      todo: items.length - done - doing,
+      doneRate: items.length ? Math.round((done / items.length) * 100) : 0,
+      minutes,
+      days,
+    }
+  }, [items])
+
+  return (
+    <div className="subject-detail">
+      <div className="subject-detail-head">
+        <Button icon={<ArrowLeftOutlined />} onClick={onBack}>
+          返回
+        </Button>
+        <div className="subject-detail-title">
+          <h2>
+            {bookName ? `${bookName} · ` : ''}
+            {subject}
+          </h2>
+          <p>
+            共 {stat.total} 条记录 · 覆盖 {stat.days} 天 · 完成率 {stat.doneRate}% · 累计实际用时{' '}
+            {stat.minutes ? humanizeMinutes(stat.minutes) : '—'}
+          </p>
+        </div>
+      </div>
+
+      <section className="stat-cards">
+        <div className="stat-card">
+          <Statistic title="总记录数" value={stat.total} valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="已完成" value={stat.done} valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="进行中" value={stat.doing} valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="待办" value={stat.todo} valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="完成率" value={stat.doneRate} suffix="%" valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="累计实际用时" value={stat.minutes ? humanizeMinutes(stat.minutes) : '—'} valueStyle={{ fontSize: 22 }} />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>作业记录</h2>
+          <p className="panel-sub">按日期倒序，点击图片可放大查看作业内容</p>
+        </div>
+        <Table<HomeworkItem>
+          size="small"
+          rowKey="id"
+          columns={columns}
+          dataSource={sorted}
+          pagination={false}
+          className="panel-table"
+        />
+      </section>
+    </div>
+  )
+}

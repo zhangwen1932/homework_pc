@@ -234,6 +234,57 @@ body {
   white-space: nowrap;
 }
 
+/* ---------- 学科详情页 ---------- */
+
+.subject-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.subject-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.subject-detail-title h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.subject-detail-title p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.subject-item-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subject-item-title {
+  font-weight: 500;
+}
+
+.subject-item-note {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.subject-item-images {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.subject-item-images .ant-image {
+  flex-shrink: 0;
+}
+
 @media (max-width: 980px) {
   .admin-grid {
     grid-template-columns: 1fr;

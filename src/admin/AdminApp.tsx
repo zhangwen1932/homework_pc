@@ -6,6 +6,7 @@ import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
 import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
+import SubjectDetail from './SubjectDetail'
 
 /** 开发期直连后端(5173 → 3001，后端已开 CORS)；生产环境同源部署走相对路径 */
 const API_BASE = import.meta.env.DEV ? 'http://localhost:3001' : ''
@@ -166,6 +167,9 @@ export default function AdminApp() {
   useEffect(() => {
     if (me?.role === 'user') void bookStore.refresh()
   }, [me])
+
+  /** 学科详情页：普通用户从学科分布点「详情」进入，null 为列表视图 */
+  const [activeSubject, setActiveSubject] = useState<string | null>(null)
 
   /** 普通用户（家长端）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
   useEffect(() => {
@@ -478,7 +482,16 @@ export default function AdminApp() {
         <Alert type="error" showIcon style={{ marginBottom: 16 }} message={`数据加载失败：${error}`} description="请确认后端服务已启动" />
       )}
 
-      {me.role === 'user' && (
+      {me.role === 'user' && activeSubject && (
+        <SubjectDetail
+          subject={activeSubject}
+          bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
+          items={items.filter((item) => item.subject === activeSubject)}
+          onBack={() => setActiveSubject(null)}
+        />
+      )}
+
+      {me.role === 'user' && !activeSubject && (
         <section className="stat-cards">
           <div className="stat-card">
             <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
@@ -591,7 +604,7 @@ export default function AdminApp() {
           </>
         )}
 
-        {me.role === 'user' && (
+        {me.role === 'user' && !activeSubject && (
           <>
             <section className="panel">
               <div className="panel-head">
@@ -623,6 +636,9 @@ export default function AdminApp() {
                       <strong>{row.subject}</strong>
                       <span>
                         {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
+                        <Button size="small" type="link" onClick={() => setActiveSubject(row.subject)}>
+                          详情
+                        </Button>
                       </span>
                     </div>
                     <Progress
