@@ -14,6 +14,13 @@ function finiteMinutes(value) {
   return Number.isFinite(num) && num > 0 ? Math.round(num) : undefined
 }
 
+/** 作业图片：仅保留字符串项，最多 9 张；空列表返回 undefined（清空） */
+function normalizeImages(input) {
+  if (!Array.isArray(input)) return undefined
+  const list = input.filter((s) => typeof s === 'string' && s).slice(0, 9)
+  return list.length ? list : undefined
+}
+
 /** 校验 bookId：存在返回作业本，否则返回 undefined */
 function findBook(bookId) {
   return typeof bookId === 'string' && bookId ? bookStore.findById(bookId) : undefined
@@ -155,6 +162,7 @@ export function homeworkRouter() {
       estimatedMinutes: finiteMinutes(body.estimatedMinutes),
       actualMinutes: finiteMinutes(body.actualMinutes),
       note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
+      images: normalizeImages(body.images),
       createdAt: now,
       updatedAt: now,
     }
@@ -178,6 +186,8 @@ export function homeworkRouter() {
     if (body.actualMinutes !== undefined) changes.actualMinutes = finiteMinutes(body.actualMinutes)
     if (typeof body.note === 'string') changes.note = body.note.trim() || undefined
     if (typeof body.date === 'string' && DATE_RE.test(body.date)) changes.date = body.date
+    /** images 传 null 或空数组表示清空图片 */
+    if (body.images !== undefined) changes.images = normalizeImages(body.images)
 
     if (!Object.keys(changes).length) {
       res.status(400).json({ ok: false, message: '没有给出要修改的内容' })

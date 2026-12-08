@@ -372,6 +372,43 @@ body {
   color: #8b5cf6;
 }
 
+/* 作业卡片上的作业图片缩略图（antd Image PreviewGroup，点击放大可翻页） */
+.card-image {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.card-image .ant-image img {
+  border-radius: 8px;
+  display: block;
+}
+
+/* 编辑弹窗里的作业图片（多张缩略图网格 + 右上角移除按钮） */
+.edit-images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.edit-image-item {
+  position: relative;
+}
+
+.edit-image-item .ant-image img {
+  border-radius: 8px;
+  display: block;
+  object-fit: cover;
+}
+
+.edit-image-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
 .board-foot {
   display: flex;
   justify-content: flex-end;

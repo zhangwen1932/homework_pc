@@ -1,5 +1,5 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
-import { Button, Card, DatePicker, Empty, Popconfirm, Progress, Select, Statistic, Tag } from 'antd'
+import { Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../lib/date'
@@ -199,6 +199,22 @@ export default function HomeworkBoard({
                   actions={renderActions(item)}
                 >
                   <div className="card-title">{item.title}</div>
+                  {item.images?.length ? (
+                    <div className="card-image">
+                      <AntImage.PreviewGroup>
+                        {item.images.map((img, index) => (
+                          <AntImage
+                            key={`${index}-${img.length}`}
+                            src={img}
+                            alt={`作业图片${index + 1}`}
+                            width={64}
+                            height={64}
+                            style={{ borderRadius: 8, objectFit: 'cover' }}
+                          />
+                        ))}
+                      </AntImage.PreviewGroup>
+                    </div>
+                  ) : null}
                   <div className="card-meta">
                     <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
                     {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}

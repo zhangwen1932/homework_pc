@@ -59,6 +59,15 @@ if (!homeworkHasBookColumn) {
   db.exec('ALTER TABLE homework ADD COLUMN book_id TEXT')
 }
 
+/** 旧库迁移：homework 表补 images 列（作业图片 JSON 数组，最多 9 张） */
+const homeworkHasImagesColumn = db
+  .prepare('PRAGMA table_info(homework)')
+  .all()
+  .some((col) => col.name === 'images')
+if (!homeworkHasImagesColumn) {
+  db.exec('ALTER TABLE homework ADD COLUMN images TEXT')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -81,9 +90,23 @@ ensureDefaultBook()
 /** 供其他模块（如配置表）复用同一个数据库连接 */
 export { db }
 
+/** images 列存 JSON 字符串；空数组/undefined 视为清空 */
+function serializeImages(images) {
+  return Array.isArray(images) && images.length ? JSON.stringify(images) : null
+}
+
 /** 行 → 前端 HomeworkItem 形状（snake_case → camelCase，空值转 undefined） */
 function toItem(row) {
   if (!row) return undefined
+  let images
+  if (row.images) {
+    try {
+      const arr = JSON.parse(row.images)
+      images = Array.isArray(arr) && arr.length ? arr : undefined
+    } catch {
+      images = undefined
+    }
+  }
   return {
     id: row.id,
     bookId: row.book_id ?? undefined,
@@ -94,14 +117,15 @@ function toItem(row) {
     estimatedMinutes: row.estimated_minutes ?? undefined,
     actualMinutes: row.actual_minutes ?? undefined,
     note: row.note ?? undefined,
+    images,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
 }
 
 const insertStmt = db.prepare(
-  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, images, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 )
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
 const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND book_id = ? ORDER BY rowid')
@@ -120,6 +144,7 @@ const PATCHABLE = {
   estimatedMinutes: 'estimated_minutes',
   actualMinutes: 'actual_minutes',
   note: 'note',
+  images: 'images',
 }
 
 export const homeworkStore = {
@@ -157,6 +182,7 @@ export const homeworkStore = {
       item.estimatedMinutes ?? null,
       item.actualMinutes ?? null,
       item.note ?? null,
+      serializeImages(item.images),
       item.createdAt,
       item.updatedAt,
     )
@@ -169,7 +195,8 @@ export const homeworkStore = {
       // key 存在即生效（值可为 undefined，表示清空该字段）
       if (!(key in changes)) continue
       sets.push(`${column} = ?`)
-      values.push(changes[key] ?? null)
+      // images 以 JSON 数组字符串落库，传空数组/undefined 即清空
+      values.push(key === 'images' ? serializeImages(changes[key]) : changes[key] ?? null)
     }
     if (!sets.length) return homeworkStore.findById(id)
     sets.push('updated_at = ?')

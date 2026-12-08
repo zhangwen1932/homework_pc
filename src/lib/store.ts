@@ -152,12 +152,13 @@ export const homeworkStore = {
     return item
   },
 
-  /** 局部更新字段；estimated/actualMinutes 传 null 表示清空，note 传空字符串表示清空 */
+  /** 局部更新字段；estimated/actualMinutes 传 null 表示清空，note 传空字符串、images 传 null/空数组表示清空 */
   async patch(
     id: string,
-    changes: Partial<Omit<HomeworkItem, 'estimatedMinutes' | 'actualMinutes'>> & {
+    changes: Partial<Omit<HomeworkItem, 'estimatedMinutes' | 'actualMinutes' | 'images'>> & {
       estimatedMinutes?: number | null
       actualMinutes?: number | null
+      images?: string[] | null
     },
   ): Promise<HomeworkItem> {
     const { item } = await request<{ item: HomeworkItem }>(`/api/homework/${id}`, {

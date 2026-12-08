@@ -22,6 +22,8 @@ export interface HomeworkItem {
   /** 实际用时（分钟） */
   actualMinutes?: number
   note?: string
+  /** 作业内容图片（压缩后的 dataURL 数组，最多 9 张），点击可放大查看 */
+  images?: string[]
   createdAt: number
   updatedAt: number
 }

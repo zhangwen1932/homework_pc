@@ -1,6 +1,8 @@
-import { App as AntdApp, DatePicker, Form, Input, InputNumber, Modal, Select } from 'antd'
+import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
+import { App as AntdApp, Button, DatePicker, Form, Image as AntImage, Input, InputNumber, Modal, Select, Upload } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { compressImage } from '../lib/image'
 import { homeworkStore } from '../lib/store'
 import { STATUS_LABELS } from '../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../types'
@@ -17,6 +19,9 @@ const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as HomeworkStatus[]).map((val
   label: STATUS_LABELS[value],
 }))
 
+/** 单条作业最多上传 9 张图片 */
+const MAX_IMAGES = 9
+
 /** 编辑弹窗表单值（date 用 Dayjs，提交时再格式化） */
 interface HomeworkFormValues {
   subject: string
@@ -26,6 +31,81 @@ interface HomeworkFormValues {
   estimatedMinutes?: number | null
   actualMinutes?: number | null
   note?: string
+  /** 作业图片 dataURL 列表，undefined 表示未设置 */
+  images?: string[]
+}
+
+/** Form 受控的多图上传器：value 为压缩后的 dataURL 数组，onChange(undefined) 表示全部移除 */
+function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value?: string[]) => void }) {
+  const { message } = AntdApp.useApp()
+  const [uploading, setUploading] = useState(false)
+  /** value 的镜像：多张并发压缩时避免用旧的闭包列表互相覆盖丢图 */
+  const listRef = useRef(value)
+  useEffect(() => {
+    listRef.current = value
+  }, [value])
+
+  const images = value ?? []
+
+  const addImage = async (file: File) => {
+    setUploading(true)
+    try {
+      const dataUrl = await compressImage(file)
+      const next = [...(listRef.current ?? []), dataUrl].slice(0, MAX_IMAGES)
+      listRef.current = next
+      onChange?.(next)
+    } catch (error) {
+      console.error(error)
+      message.error('图片读取失败，请换一张试试')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="edit-images">
+      {images.map((img, index) => (
+        <div key={`${index}-${img.length}`} className="edit-image-item">
+          <AntImage
+            src={img}
+            alt={`作业图片${index + 1}`}
+            width={72}
+            height={72}
+            style={{ borderRadius: 8, objectFit: 'cover' }}
+          />
+          <Button
+            className="edit-image-remove"
+            type="primary"
+            danger
+            shape="circle"
+            size="small"
+            icon={<CloseOutlined />}
+            title="移除这张图片"
+            onClick={() => {
+              const next = images.filter((_, i) => i !== index)
+              listRef.current = next
+              onChange?.(next.length ? next : undefined)
+            }}
+          />
+        </div>
+      ))}
+      {images.length < MAX_IMAGES && (
+        <Upload
+          accept="image/*"
+          multiple
+          showUploadList={false}
+          beforeUpload={(file) => {
+            void addImage(file)
+            return false
+          }}
+        >
+          <Button icon={<PlusOutlined />} loading={uploading}>
+            上传图片
+          </Button>
+        </Upload>
+      )}
+    </div>
+  )
 }
 
 /** 编辑作业弹窗：全字段可编辑，保存走 PATCH 落库 */
@@ -45,6 +125,7 @@ export default function HomeworkEditModal({ item, onClose }: HomeworkEditModalPr
       estimatedMinutes: item.estimatedMinutes,
       actualMinutes: item.actualMinutes,
       note: item.note,
+      images: item.images,
     })
   }, [item, form])
 
@@ -71,6 +152,8 @@ export default function HomeworkEditModal({ item, onClose }: HomeworkEditModalPr
         actualMinutes: values.actualMinutes ?? null,
         // 空字符串表示清空备注
         note: values.note?.trim() ?? '',
+        // undefined → null 表示清空全部图片
+        images: values.images ?? null,
       }
       const prevDate = item.date
       await homeworkStore.patch(item.id, changes)
@@ -117,6 +200,9 @@ export default function HomeworkEditModal({ item, onClose }: HomeworkEditModalPr
         </Form.Item>
         <Form.Item name="note" label="备注">
           <Input.TextArea rows={2} placeholder="可留空" maxLength={200} />
+        </Form.Item>
+        <Form.Item name="images" label="作业图片" extra={`最多 ${MAX_IMAGES} 张，拍下作业内容，保存后点击图片可放大查看`}>
+          <ImagesUpload />
         </Form.Item>
       </Form>
     </Modal>
