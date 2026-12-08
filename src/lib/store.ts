@@ -36,8 +36,12 @@ try {
   currentBookId = ''
 }
 
+/** 作业数据全库版本号：任何日期缓存刷新都会自增，供「全本范围」的派生数据感知变化 */
+let version = 0
+
 function commit(next: HomeworkDB) {
   db = next
+  version += 1
   listeners.forEach((listener) => listener())
 }
 
@@ -68,7 +72,7 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init })
   const payload: unknown = await res.json().catch(() => undefined)
   const ok = !!payload && typeof payload === 'object' && (payload as { ok?: boolean }).ok === true
@@ -177,10 +181,10 @@ export const homeworkStore = {
       images?: string[] | null
     },
   ): Promise<HomeworkItem> {
-    const { item } = await request<{ item: HomeworkItem }>(`/api/homework/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(changes),
-    })
+    const { item } = await request<{ item: HomeworkItem }>(
+      `/api/homework/${id}`,
+      { method: 'PATCH', body: JSON.stringify(changes) },
+    )
     const bookId = item.bookId ?? ''
     await homeworkStore.refreshDate(bookId, item.date)
     void homeworkStore.refreshDateCounts(bookId)
@@ -237,4 +241,9 @@ export function useHomework(bookId: string, date: string): HomeworkItem[] {
 /** 订阅「哪些日期有数据」（日期 → 条数），用于日历圈注回显 */
 export function useHomeworkDates(): Record<string, number> {
   return useSyncExternalStore(subscribe, () => homeworkStore.getDateCounts())
+}
+
+/** 订阅作业数据版本号：任何写操作/缓存刷新都会变化，用于全本范围的派生数据重新计算 */
+export function useHomeworkVersion(): number {
+  return useSyncExternalStore(subscribe, () => version)
 }

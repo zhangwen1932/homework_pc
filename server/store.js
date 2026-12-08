@@ -187,6 +187,15 @@ export const homeworkStore = {
     return grouped
   },
 
+  /** 某本作业本里处于「进行中」的全部记录（同一本子同时只允许一条进行中） */
+  findDoingByBook(bookId) {
+    const out = []
+    for (const row of byBookStmt.iterate(bookId)) {
+      if (row.status === 'doing') out.push(toItem(row))
+    }
+    return out
+  },
+
   /** 某本作业本某一天的作业 */
   getByDate(date, bookId) {
     return byDateBookStmt.all(date, bookId).map(toItem)

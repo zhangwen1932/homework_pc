@@ -1,10 +1,10 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import { Badge, Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tabs, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
-import { bookStore, homeworkStore, useBooks, useCurrentBookId, useHomeworkDates } from '../../lib/store'
+import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useHomeworkDates, useHomeworkVersion } from '../../lib/store'
 import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
 import type { HomeworkItem } from '../../types'
 
@@ -29,6 +29,25 @@ function subjectTextColor(subject: string): string {
   return `hsl(${subjectHue(subject)} 55% 33%)`
 }
 
+function formatElapsed(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600)
+  const m = Math.floor((totalSeconds % 3600) / 60)
+  const s = totalSeconds % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+}
+
+/** 进行中作业的实时计时器：历史累计用时 + 本次已进行时间，每秒刷新 */
+function ElapsedTimer({ startedAt, baseMinutes }: { startedAt: number; baseMinutes?: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((now - startedAt) / 1000))
+  return <span className="doing-timer">{formatElapsed(seconds)}</span>
+}
+
 export default function HomeworkBoard({
   dateKey,
   items,
@@ -49,11 +68,44 @@ export default function HomeworkBoard({
   const currentBookId = useCurrentBookId()
   const currentBook = books.find((book) => book.id === currentBookId)
 
+  /** 全本子范围内唯一进行中的作业（可能是别的日期开始的），用于顶部横幅展示 */
+  const [doingItem, setDoingItem] = useState<HomeworkItem | null>(null)
+  const homeworkVersion = useHomeworkVersion()
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      if (!currentBookId) {
+        if (!cancelled) setDoingItem(null)
+        return
+      }
+      try {
+        const payload = await request<{ data: Record<string, HomeworkItem[]> }>(
+          `/api/homework?bookId=${encodeURIComponent(currentBookId)}`,
+        )
+        const found = Object.values(payload.data)
+          .flat()
+          .find((item) => item.status === 'doing')
+        if (!cancelled) setDoingItem(found ?? null)
+      } catch {
+        if (!cancelled) setDoingItem(null)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [currentBookId, homeworkVersion])
+
   /** 卡片底部操作按钮：状态流转 + 编辑 + 删除 */
   const renderActions = (item: HomeworkItem): ReactNode[] => [
     ...(item.status === 'todo'
       ? [
-          <Button key="start" size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}>
+          <Button
+            key="start"
+            size="small"
+            disabled={!!doingItem && doingItem.id !== item.id}
+            title={doingItem && doingItem.id !== item.id ? `《${doingItem.title}》正在进行中，请先完成` : undefined}
+            onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}
+          >
             开始
           </Button>,
         ]
@@ -105,7 +157,7 @@ export default function HomeworkBoard({
       <header className="panel-head">
         <div>
           <div className="board-title">
-            <h2>作业本</h2>
+            <h2>当前作业本</h2>
             <Select
               size="small"
               style={{ minWidth: 128 }}
@@ -115,7 +167,7 @@ export default function HomeworkBoard({
               options={books.map((book) => ({ value: book.id, label: book.name }))}
             />
           </div>
-          <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在家长端创建'}</p>
+          {/* <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在家长端创建'}</p> */}
         </div>
         <DatePicker
           value={dayjs(dateKey)}
@@ -156,6 +208,24 @@ export default function HomeworkBoard({
       <div className="progress-row">
         <Progress percent={rate} showInfo={false} strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }} />
       </div>
+
+      {doingItem && (
+        <div className="doing-banner">
+          <span className="doing-banner-label">正在进行</span>
+          <div className="doing-banner-info">
+            <span className="doing-banner-subject" style={{ color: subjectTextColor(doingItem.subject) }}>
+              {doingItem.subject}
+            </span>
+            <span className="doing-banner-title" title={doingItem.title}>
+              {doingItem.title}
+            </span>
+            {doingItem.date !== dateKey && <span className="doing-banner-date">{doingItem.date} 开始</span>}
+          </div>
+          <span className="doing-banner-timer">
+            已用时 <ElapsedTimer startedAt={doingItem.startedAt ?? doingItem.updatedAt} baseMinutes={doingItem.actualMinutes} />
+          </span>
+        </div>
+      )}
 
       <div className="board-body">
         {items.length === 0 ? (

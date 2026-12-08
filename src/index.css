@@ -329,6 +329,70 @@ body {
   padding-top: 8px;
 }
 
+/* 正在进行中的作业横幅（唯一，跨日期展示） */
+.doing-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 18px 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, #fff7ed, #fff1f2);
+  border: 1px solid #fdba74;
+}
+
+.doing-banner-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: #f97316;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.doing-banner-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.doing-banner-subject {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.doing-banner-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.doing-banner-date {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.doing-banner-timer {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.doing-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ea580c;
+  margin-left: 4px;
+}
+
 .hw-card {
   margin-bottom: 8px;
 }

@@ -26,6 +26,14 @@ function findBook(bookId) {
   return typeof bookId === 'string' && bookId ? bookStore.findById(bookId) : undefined
 }
 
+/**
+ * 唯一进行中约束：同一本子同时只允许一条「进行中」。
+ * 已有其他进行中的作业时返回该记录（由调用方拒绝请求），否则返回 undefined。
+ */
+function findOtherDoing(bookId, excludeId) {
+  return homeworkStore.findDoingByBook(bookId).find((item) => item.id !== excludeId)
+}
+
 function toDailySummary(date, bookId) {
   const items = homeworkStore.getByDate(date, bookId)
   const done = items.filter((item) => item.status === 'done').length
@@ -185,6 +193,12 @@ export function homeworkRouter() {
       createdAt: now,
       updatedAt: now,
     }
+    // 唯一进行中约束：新建即进行中时，同本子已有进行中的作业则拒绝
+    const otherDoing = item.status === 'doing' ? findOtherDoing(item.bookId, item.id) : undefined
+    if (otherDoing) {
+      res.status(400).json({ ok: false, message: `《${otherDoing.title}》正在进行中，请先完成后再开始其他作业` })
+      return
+    }
     homeworkStore.insert(item)
     res.status(201).json({ ok: true, item })
   })
@@ -235,6 +249,14 @@ export function homeworkRouter() {
 
     if (!Object.keys(changes).length) {
       res.status(400).json({ ok: false, message: '没有给出要修改的内容' })
+      return
+    }
+    // 唯一进行中约束：开始某条作业时，同本子已有进行中的其他作业则拒绝
+    const otherDoing = changes.status === 'doing' && changes.status !== existing.status
+      ? findOtherDoing(existing.bookId, req.params.id)
+      : undefined
+    if (otherDoing) {
+      res.status(400).json({ ok: false, message: `《${otherDoing.title}》正在进行中，请先完成后再开始其他作业` })
       return
     }
     const item = homeworkStore.patch(req.params.id, changes)
