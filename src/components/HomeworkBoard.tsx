@@ -1,7 +1,9 @@
+import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
+import { Button, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
 import type { CSSProperties } from 'react'
 import { formatDateLabel, humanizeMinutes, todayKey } from '../lib/date'
 import { STATUS_LABELS } from '../lib/tools'
-import type { HomeworkItem } from '../types'
+import type { HomeworkItem, HomeworkStatus } from '../types'
 
 interface HomeworkBoardProps {
   dateKey: string
@@ -10,6 +12,13 @@ interface HomeworkBoardProps {
   onToday: () => void
   onAction: (name: string, args: Record<string, unknown>) => void
   onClear: () => void
+}
+
+/** 状态 → antd Tag 颜色 */
+const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
+  todo: 'default',
+  doing: 'processing',
+  done: 'success',
 }
 
 function subjectHue(subject: string): number {
@@ -55,54 +64,44 @@ export default function HomeworkBoard({
           <p className="panel-sub">Agent 和手动操作改的是同一份数据</p>
         </div>
         <div className="date-nav">
-          <button type="button" onClick={() => onShiftDate(-1)} aria-label="前一天">
-            ‹
-          </button>
+          <Button size="small" icon={<LeftOutlined />} onClick={() => onShiftDate(-1)} aria-label="前一天" />
           <span className="date-label">{formatDateLabel(dateKey)}</span>
-          <button type="button" onClick={() => onShiftDate(1)} aria-label="后一天">
-            ›
-          </button>
+          <Button size="small" icon={<RightOutlined />} onClick={() => onShiftDate(1)} aria-label="后一天" />
         </div>
       </header>
 
       <div className="stats">
-        <div className="stat">
-          <span className="stat-value">
-            {done}/{items.length}
-          </span>
-          <span className="stat-label">已完成</span>
-        </div>
-        <div className="stat">
-          <span className="stat-value">{doing}</span>
-          <span className="stat-label">进行中</span>
-        </div>
-        <div className="stat">
-          <span className="stat-value">{rate}%</span>
-          <span className="stat-label">完成率</span>
-        </div>
-        <div className="stat">
-          <span className="stat-value">{minutes ? humanizeMinutes(minutes) : '—'}</span>
-          <span className="stat-label">累计用时</span>
-        </div>
+        <Statistic title="已完成" value={done} suffix={`/${items.length}`} valueStyle={{ fontSize: 16, fontWeight: 700 }} />
+        <Statistic title="进行中" value={doing} valueStyle={{ fontSize: 16, fontWeight: 700 }} />
+        <Statistic title="完成率" value={rate} suffix="%" valueStyle={{ fontSize: 16, fontWeight: 700 }} />
+        <Statistic
+          title="累计用时"
+          value={minutes ? humanizeMinutes(minutes) : '—'}
+          valueStyle={{ fontSize: 16, fontWeight: 700 }}
+        />
       </div>
-      <div className="progress">
-        <span style={{ width: `${rate}%` }} />
+      <div className="progress-row">
+        <Progress percent={rate} showInfo={false} strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }} />
       </div>
 
       <div className="board-body">
         {items.length === 0 ? (
-          <p className="empty">
-            这一天还没有作业记录。
-            <br />
-            可以在左边说一句「明天有英语单词听写」试试。
-          </p>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            style={{ padding: '48px 12px' }}
+            description={
+              <>
+                这一天还没有作业记录。
+                <br />
+                可以在左边说一句「明天有英语单词听写」试试。
+              </>
+            }
+          />
         ) : (
           Array.from(groups, ([subject, group]) => (
             <div className="subject-group" key={subject}>
               <div className="subject-title">
-                <span className="subject-tag" style={subjectStyle(subject)}>
-                  {subject}
-                </span>
+                <Tag style={{ ...subjectStyle(subject), marginInlineEnd: 0 }}>{subject}</Tag>
                 <span className="subject-count">{group.length} 项</span>
               </div>
               {group.map((item) => (
@@ -110,7 +109,7 @@ export default function HomeworkBoard({
                   <div className="card-main">
                     <div className="card-title">{item.title}</div>
                     <div className="card-meta">
-                      <span className={`badge status-${item.status}`}>{STATUS_LABELS[item.status]}</span>
+                      <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
                       {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
                       {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
                       {item.note ? <span className="card-note">{item.note}</span> : null}
@@ -118,39 +117,34 @@ export default function HomeworkBoard({
                   </div>
                   <div className="card-actions">
                     {item.status === 'todo' && (
-                      <button
-                        type="button"
-                        className="ghost-btn"
-                        onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}
-                      >
+                      <Button size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}>
                         开始
-                      </button>
+                      </Button>
                     )}
                     {item.status !== 'done' && (
-                      <button
-                        type="button"
-                        className="primary-btn"
+                      <Button
+                        size="small"
+                        type="primary"
                         onClick={() => onAction('update_homework', { id: item.id, status: 'done' })}
                       >
                         完成
-                      </button>
+                      </Button>
                     )}
                     {item.status === 'done' && (
-                      <button
-                        type="button"
-                        className="ghost-btn"
-                        onClick={() => onAction('update_homework', { id: item.id, status: 'todo' })}
-                      >
+                      <Button size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'todo' })}>
                         撤销
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      type="button"
-                      className="ghost-btn danger"
-                      onClick={() => onAction('delete_homework', { id: item.id })}
+                    <Popconfirm
+                      title="删除作业"
+                      description="确定删除这条作业记录吗？"
+                      okText="删除"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => onAction('delete_homework', { id: item.id })}
                     >
-                      删除
-                    </button>
+                      <Button size="small" danger icon={<DeleteOutlined />} />
+                    </Popconfirm>
                   </div>
                 </article>
               ))}
@@ -161,13 +155,15 @@ export default function HomeworkBoard({
 
       <footer className="board-foot">
         {dateKey !== todayKey() && (
-          <button type="button" className="ghost-btn" onClick={onToday}>
+          <Button size="small" onClick={onToday}>
             回到今天
-          </button>
+          </Button>
         )}
-        <button type="button" className="ghost-btn danger" onClick={onClear}>
-          清空全部
-        </button>
+        <Popconfirm title="清空全部" description="确定清空所有作业记录吗？" okText="清空" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={onClear}>
+          <Button size="small" danger>
+            清空全部
+          </Button>
+        </Popconfirm>
       </footer>
     </section>
   )

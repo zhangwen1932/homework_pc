@@ -1,3 +1,5 @@
+import { SendOutlined } from '@ant-design/icons'
+import { Alert, Button, Collapse, Input, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import type { ChatMessage, ToolTraceItem } from '../types'
 
@@ -22,16 +24,27 @@ function ToolTrace({ items, manual }: { items: ToolTraceItem[]; manual?: boolean
         <span className="trace-dot" />
         {manual ? `手动操作触发了 ${items.length} 次工具` : `Agent 调用了 ${items.length} 次工具`}
       </div>
-      {items.map((item) => (
-        <details key={item.id} className={item.ok ? 'trace-item' : 'trace-item is-fail'}>
-          <summary>
-            <code>{item.name}</code>
-            <span className="trace-summary">{item.summary}</span>
-          </summary>
-          <pre>{JSON.stringify(item.args, null, 2)}</pre>
-          {item.data !== undefined && <pre>{JSON.stringify(item.data, null, 2)}</pre>}
-        </details>
-      ))}
+      <Collapse
+        size="small"
+        ghost
+        items={items.map((item) => ({
+          key: item.id,
+          label: (
+            <span className="trace-label">
+              <Tag color={item.ok ? 'geekblue' : 'red'} style={{ marginInlineEnd: 8 }}>
+                {item.name}
+              </Tag>
+              <span className="trace-summary">{item.summary}</span>
+            </span>
+          ),
+          children: (
+            <>
+              <pre>{JSON.stringify(item.args, null, 2)}</pre>
+              {item.data !== undefined && <pre>{JSON.stringify(item.data, null, 2)}</pre>}
+            </>
+          ),
+        }))}
+      />
     </div>
   )
 }
@@ -93,14 +106,18 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
 
       <div className="examples">
         {examples.map((example) => (
-          <button key={example} type="button" className="chip" onClick={() => onSend(example)} disabled={busy}>
+          <Tag
+            key={example}
+            style={{ cursor: busy ? 'not-allowed' : 'pointer', padding: '4px 10px' }}
+            onClick={() => !busy && onSend(example)}
+          >
             {example}
-          </button>
+          </Tag>
         ))}
       </div>
 
       <div className="composer">
-        <textarea
+        <Input.TextArea
           value={draft}
           rows={2}
           placeholder="例如：数学口算题卡写完了，用了 25 分钟；明天有英语单词听写"
@@ -112,16 +129,23 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
             }
           }}
         />
-        <button type="button" className="send-btn" onClick={submit} disabled={busy || !draft.trim()}>
+        <Button type="primary" icon={<SendOutlined />} iconPosition="end" onClick={submit} disabled={busy || !draft.trim()}>
           发送
-        </button>
+        </Button>
       </div>
 
       {needsSetup && (
-        <p className="setup-hint">
-          当前未配置模型 API Key，AI 对话暂不可用。请打开右上角「管理后台」，在「模型配置」里填写
-          API Key 并保存，然后回到这里重新发送。
-        </p>
+        <Alert
+          type="warning"
+          showIcon
+          className="setup-alert"
+          message="当前未配置模型 API Key，AI 对话暂不可用"
+          description={
+            <>
+              请打开右上角「管理后台」，在「模型配置」里填写 API Key 并保存，然后回到这里重新发送。
+            </>
+          }
+        />
       )}
     </section>
   )

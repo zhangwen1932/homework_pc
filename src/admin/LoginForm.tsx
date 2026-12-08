@@ -1,5 +1,6 @@
+import { LockOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, Button, Form, Input } from 'antd'
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 
 /** 开发期直连后端(5173 → 3001，后端已开 CORS)；生产环境同源部署走相对路径 */
 const API_BASE = import.meta.env.DEV ? 'http://localhost:3001' : ''
@@ -9,18 +10,16 @@ export interface Me {
   role: 'admin' | 'user'
 }
 
+interface LoginValues {
+  username: string
+  password: string
+}
+
 export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!username.trim() || !password) {
-      setError('请输入用户名和密码')
-      return
-    }
+  const submit = async ({ username, password }: LoginValues) => {
     setLoading(true)
     setError('')
     try {
@@ -42,32 +41,24 @@ export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }
 
   return (
     <div className="login-wrap">
-      <form className="login-card" onSubmit={(e) => void submit(e)}>
+      <div className="login-card">
         <h1>作业小管家 · 管理后台</h1>
         <p className="login-sub">请登录后继续</p>
-        <label className="field">
-          <span>用户名</span>
-          <input
-            value={username}
-            placeholder="admin 或 user"
-            autoFocus
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>密码</span>
-          <input
-            type="password"
-            value={password}
-            placeholder="请输入密码"
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && <p className="login-error">{error}</p>}
-        <button className="primary-btn" type="submit" disabled={loading}>
-          {loading ? '登录中…' : '登录'}
-        </button>
-      </form>
+        <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={(values) => void submit(values)}>
+          <Form.Item label="用户名" name="username" rules={[{ required: true, message: '请输入用户名' }]}>
+            <Input prefix={<UserOutlined />} placeholder="admin 或 user" autoFocus />
+          </Form.Item>
+          <Form.Item label="密码" name="password" rules={[{ required: true, message: '请输入密码' }]}>
+            <Input.Password prefix={<LockOutlined />} placeholder="请输入密码" />
+          </Form.Item>
+          {error && (
+            <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />
+          )}
+          <Button type="primary" htmlType="submit" block loading={loading}>
+            登录
+          </Button>
+        </Form>
+      </div>
     </div>
   )
 }

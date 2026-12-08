@@ -12,6 +12,8 @@
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^6.7.3",
     "express": "^5.1.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"

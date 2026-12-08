@@ -1,3 +1,4 @@
+import { Button, Tag } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import ChatPanel from './components/ChatPanel'
 import HomeworkBoard from './components/HomeworkBoard'
@@ -111,10 +112,12 @@ export default function App() {
           <p>自然语言记作业：模型负责理解，工具负责读写数据，Agent 负责把两者串起来</p>
         </div>
         <div className="head-side">
-          <span className={`mode-pill ${mode === 'llm' ? 'is-live' : 'is-warn'}`}>{modeNote}</span>
-          <a className="admin-link" href="/admin.html">
+          <Tag color={mode === 'llm' ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
+            {modeNote}
+          </Tag>
+          <Button size="small" href="/admin.html">
             管理后台
-          </a>
+          </Button>
         </div>
       </header>
 
