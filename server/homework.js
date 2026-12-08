@@ -1,5 +1,6 @@
 import { Router } from 'express'
-import { homeworkStore, todayKey, uid } from './store.js'
+import { requireAdmin } from './auth.js'
+import { bookStore, homeworkStore, todayKey, uid } from './store.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const STATUSES = new Set(['todo', 'doing', 'done'])
@@ -13,8 +14,13 @@ function finiteMinutes(value) {
   return Number.isFinite(num) && num > 0 ? Math.round(num) : undefined
 }
 
-function toDailySummary(date) {
-  const items = homeworkStore.getByDate(date)
+/** 校验 bookId：存在返回作业本，否则返回 undefined */
+function findBook(bookId) {
+  return typeof bookId === 'string' && bookId ? bookStore.findById(bookId) : undefined
+}
+
+function toDailySummary(date, bookId) {
+  const items = homeworkStore.getByDate(date, bookId)
   const done = items.filter((item) => item.status === 'done').length
   const doing = items.filter((item) => item.status === 'doing').length
   const todo = items.length - done - doing
@@ -32,11 +38,58 @@ function toDailySummary(date) {
   }
 }
 
+/** 作业本（按孩子划分）REST API */
+export function booksRouter() {
+  const router = Router()
+
+  /** GET /api/books：作业本列表 */
+  router.get('/', (_req, res) => {
+    res.json({ ok: true, books: bookStore.getAll() })
+  })
+
+  /** POST /api/books：新建作业本（仅管理员，家长在管理后台操作） */
+  router.post('/', requireAdmin, (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name) {
+      res.status(400).json({ ok: false, message: '作业本名称不能为空' })
+      return
+    }
+    res.status(201).json({ ok: true, book: bookStore.insert(name) })
+  })
+
+  /** PATCH /api/books/:id：重命名（仅管理员） */
+  router.patch('/:id', requireAdmin, (req, res) => {
+    const existing = bookStore.findById(req.params.id)
+    if (!existing) {
+      res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的作业本` })
+      return
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name) {
+      res.status(400).json({ ok: false, message: '作业本名称不能为空' })
+      return
+    }
+    res.json({ ok: true, book: bookStore.patch(req.params.id, name) })
+  })
+
+  /** DELETE /api/books/:id：删除作业本，连带清掉其中的作业（仅管理员） */
+  router.delete('/:id', requireAdmin, (req, res) => {
+    const removed = bookStore.remove(req.params.id)
+    if (!removed) {
+      res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的作业本` })
+      return
+    }
+    res.json({ ok: true, removed })
+  })
+
+  return router
+}
+
 /** 作业数据 REST API，结构化字段与前端 HomeworkItem 类型保持一致 */
 export function homeworkRouter() {
   const router = Router()
 
-  /** GET /api/homework?date=YYYY-MM-DD：按日期查询；不带 date 返回全部数据 */
+  /** GET /api/homework?date=&bookId=：查某本作业本某天数据；不带 date 返回全部（管理后台用） */
   router.get('/', (req, res) => {
     const date = req.query.date
     if (typeof date === 'string' && date) {
@@ -44,26 +97,46 @@ export function homeworkRouter() {
         res.status(400).json({ ok: false, message: 'date 需为 YYYY-MM-DD 格式' })
         return
       }
-      res.json({ ok: true, date, items: homeworkStore.getByDate(date) })
+      const book = findBook(req.query.bookId)
+      if (!book) {
+        res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+        return
+      }
+      res.json({ ok: true, date, items: homeworkStore.getByDate(date, book.id) })
       return
     }
     res.json({ ok: true, data: homeworkStore.getAll() })
   })
 
-  /** GET /api/homework/dates：哪些日期有数据（按日期分组计数），供前端日历打点回显 */
-  router.get('/dates', (_req, res) => {
-    res.json({ ok: true, dates: homeworkStore.getDateCounts() })
+  /** GET /api/homework/dates?bookId=：某本作业本里哪些日期有数据（按日期分组计数） */
+  router.get('/dates', (req, res) => {
+    const book = findBook(req.query.bookId)
+    if (!book) {
+      res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+      return
+    }
+    res.json({ ok: true, dates: homeworkStore.getDateCounts(book.id) })
   })
 
-  /** GET /api/homework/summary?date=YYYY-MM-DD：当日完成情况统计 */
+  /** GET /api/homework/summary?date=&bookId=：某本作业本当日的完成情况统计 */
   router.get('/summary', (req, res) => {
+    const book = findBook(req.query.bookId)
+    if (!book) {
+      res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+      return
+    }
     const date = resolveDate(req.query.date)
-    res.json({ ok: true, summary: toDailySummary(date) })
+    res.json({ ok: true, summary: toDailySummary(date, book.id) })
   })
 
-  /** POST /api/homework：新增一项作业 */
+  /** POST /api/homework：在某本作业本里新增一项作业 */
   router.post('/', (req, res) => {
     const body = req.body ?? {}
+    const book = findBook(body.bookId)
+    if (!book) {
+      res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+      return
+    }
     const subject = typeof body.subject === 'string' ? body.subject.trim() : ''
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     if (!subject || !title) {
@@ -74,6 +147,7 @@ export function homeworkRouter() {
     const now = Date.now()
     const item = {
       id: uid('hw'),
+      bookId: book.id,
       date: resolveDate(body.date),
       subject,
       title,
@@ -113,13 +187,24 @@ export function homeworkRouter() {
     res.json({ ok: true, item })
   })
 
-  /** DELETE /api/homework/:id：删除 */
+  /** DELETE /api/homework/:id：删除单条 */
   router.delete('/:id', (req, res) => {
     const removed = homeworkStore.remove(req.params.id)
     if (!removed) {
       res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的作业` })
       return
     }
+    res.json({ ok: true, removed })
+  })
+
+  /** DELETE /api/homework?bookId=：清空某本作业本 */
+  router.delete('/', (req, res) => {
+    const book = findBook(req.query.bookId)
+    if (!book) {
+      res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+      return
+    }
+    const removed = homeworkStore.clearByBook(book.id)
     res.json({ ok: true, removed })
   })
 

@@ -1,8 +1,8 @@
-import { ReloadOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Form, Input, Popconfirm, Progress, Space, Spin, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { HomeworkItem, HomeworkStatus } from '../types'
+import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
 
@@ -147,6 +147,13 @@ export default function AdminApp() {
   const [formTouched, setFormTouched] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  /** 作业本管理（仅管理员面板）：新建 / 重命名 / 删除 */
+  const [books, setBooks] = useState<HomeworkBook[]>([])
+  const [newBookName, setNewBookName] = useState('')
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [bookBusy, setBookBusy] = useState(false)
+
   const load = useCallback(async (role: 'admin' | 'user') => {
     try {
       const [statusRes, configRes] = await Promise.all([
@@ -158,12 +165,14 @@ export default function AdminApp() {
       const configJson = (await configRes.json()) as LlmConfigView
       /** 作业数据仅管理员可见；普通用户只展示模型配置 */
       if (role === 'admin') {
-        const hwRes = await fetch(`${API_BASE}/api/homework`)
-        if (!hwRes.ok) throw new Error('接口请求失败')
+        const [hwRes, booksRes] = await Promise.all([fetch(`${API_BASE}/api/homework`), fetch(`${API_BASE}/api/books`)])
+        if (!hwRes.ok || !booksRes.ok) throw new Error('接口请求失败')
         const hwJson = (await hwRes.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }
         /** 不带 date 时接口返回按日期分组的对象，这里摊平成列表 */
         const raw = hwJson.data
         setItems(Array.isArray(raw) ? raw : Object.values(raw ?? {}).flat())
+        const booksJson = (await booksRes.json()) as { books?: HomeworkBook[] }
+        setBooks(booksJson.books ?? [])
       }
       setStatus(statusJson)
       setConfig(configJson)
@@ -258,6 +267,87 @@ export default function AdminApp() {
       setSaving(false)
     }
   }, [load, me, message])
+
+  /** 新建作业本；写操作需要管理员 Cookie，dev 跨端口必须带 credentials */
+  const createBook = useCallback(async () => {
+    const name = newBookName.trim()
+    if (!name) {
+      message.warning('请先输入作业本名称，比如「大宝」「二宝」')
+      return
+    }
+    setBookBusy(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/books`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || '创建失败')
+      setNewBookName('')
+      message.success(`已创建作业本「${name}」`)
+      await load(me?.role ?? 'user')
+    } catch (err) {
+      message.error(`创建失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setBookBusy(false)
+    }
+  }, [load, me, message, newBookName])
+
+  const startRename = useCallback((book: HomeworkBook) => {
+    setRenamingId(book.id)
+    setRenameValue(book.name)
+  }, [])
+
+  const renameBook = useCallback(async () => {
+    if (!renamingId) return
+    const name = renameValue.trim()
+    if (!name) {
+      message.warning('作业本名称不能为空')
+      return
+    }
+    setBookBusy(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/books/${renamingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || '重命名失败')
+      setRenamingId(null)
+      message.success('已重命名')
+      await load(me?.role ?? 'user')
+    } catch (err) {
+      message.error(`重命名失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setBookBusy(false)
+    }
+  }, [load, me, message, renameValue, renamingId])
+
+  /** 删除作业本会连带清掉其中的作业记录 */
+  const removeBook = useCallback(
+    async (book: HomeworkBook) => {
+      setBookBusy(true)
+      try {
+        const res = await fetch(`${API_BASE}/api/books/${book.id}`, {
+          method: 'DELETE',
+          credentials: 'include',
+        })
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.message || '删除失败')
+        message.success(`已删除作业本「${book.name}」及其全部作业`)
+        await load(me?.role ?? 'user')
+      } catch (err) {
+        message.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        setBookBusy(false)
+      }
+    },
+    [load, me, message],
+  )
 
   const overview = useMemo(() => {
     const s = summarize(items)
@@ -378,6 +468,72 @@ export default function AdminApp() {
       <main className="admin-grid">
         {me.role === 'admin' && (
           <>
+            <section className="panel">
+              <div className="panel-head">
+                <h2>作业本管理</h2>
+                <p className="panel-sub">一本作业本对应一个孩子，前台孩子端仅可查看和切换</p>
+              </div>
+              <div className="config-body">
+                <div className="book-manage-create">
+                  <Input
+                    value={newBookName}
+                    placeholder="输入孩子名称新建作业本，比如「大宝」"
+                    maxLength={20}
+                    onChange={(e) => setNewBookName(e.target.value)}
+                    onPressEnter={() => void createBook()}
+                  />
+                  <Button type="primary" icon={<PlusOutlined />} loading={bookBusy} onClick={() => void createBook()}>
+                    新建
+                  </Button>
+                </div>
+                <div className="book-manage-list">
+                  {books.map((book) =>
+                    renamingId === book.id ? (
+                      <div key={book.id} className="book-manage-row">
+                        <Input
+                          autoFocus
+                          value={renameValue}
+                          maxLength={20}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onPressEnter={() => void renameBook()}
+                        />
+                        <Button type="primary" size="small" disabled={bookBusy} onClick={() => void renameBook()}>
+                          保存
+                        </Button>
+                        <Button size="small" onClick={() => setRenamingId(null)}>
+                          取消
+                        </Button>
+                      </div>
+                    ) : (
+                      <div key={book.id} className="book-manage-row">
+                        <strong className="book-manage-name">{book.name}</strong>
+                        <span className="text-muted">创建于 {formatTime(book.createdAt)}</span>
+                        <Space size={4}>
+                          <Button size="small" icon={<EditOutlined />} onClick={() => startRename(book)}>
+                            重命名
+                          </Button>
+                          <Popconfirm
+                            title="删除作业本"
+                            description={`将同时删除「${book.name}」下的全部作业记录，不可恢复。`}
+                            okText="删除"
+                            cancelText="取消"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => void removeBook(book)}
+                          >
+                            <Button size="small" danger icon={<DeleteOutlined />} disabled={bookBusy || books.length <= 1}>
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      </div>
+                    ),
+                  )}
+                  {loaded && !books.length && <Alert type="warning" showIcon={false} message="还没有作业本，先新建一本吧" />}
+                  {books.length <= 1 && <span className="text-muted">仅剩一本时不可删除，避免孩子端无本可用。</span>}
+                </div>
+              </div>
+            </section>
+
             <section className="panel">
               <div className="panel-head">
                 <h2>每日概览</h2>

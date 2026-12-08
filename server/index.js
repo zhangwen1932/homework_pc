@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { authRouter } from './auth.js'
 import { getLlmConfig } from './config.js'
-import { homeworkRouter } from './homework.js'
+import { booksRouter, homeworkRouter } from './homework.js'
 import { llmRouter } from './llm.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -38,6 +38,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRouter())
 app.use('/api/llm', llmRouter())
+app.use('/api/books', booksRouter())
 app.use('/api/homework', homeworkRouter())
 
 /** 未命中的 API 路由统一返回 404 JSON，避免落到前端页面 */

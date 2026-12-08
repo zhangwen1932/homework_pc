@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
-import type { HomeworkItem } from '../types'
+import type { HomeworkBook, HomeworkItem } from '../types'
 
 type HomeworkDB = Record<string, HomeworkItem[]>
 
 const EMPTY: HomeworkItem[] = []
+const NO_BOOKS: HomeworkBook[] = []
 const listeners = new Set<() => void>()
 
 let nextId = 0
@@ -12,11 +13,28 @@ export function uid(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${nextId}`
 }
 
-/** 前端内存缓存；真实数据源是后端 SQLite（/api/homework），写操作先落库再刷新缓存 */
+/** 前端内存缓存；真实数据源是后端 SQLite，写操作先落库再刷新缓存 */
 let db: HomeworkDB = {}
 
-/** 日期 → 该日作业条数，用于日历圈注回显（数据源 /api/homework/dates） */
+/** 当前本子 → 日期 → 作业列表；缓存键 = `${bookId}|${date}` */
+function cacheKey(bookId: string, date: string): string {
+  return `${bookId}|${date}`
+}
+
+/** 日期 → 当前本子该日作业条数，用于日历圈注回显（数据源 /api/homework/dates） */
 let dateCounts: Record<string, number> = {}
+
+/** 作业本列表缓存（数据源 /api/books） */
+let books: HomeworkBook[] = NO_BOOKS
+
+/** 当前选中的作业本 id，持久化到 localStorage */
+const CURRENT_BOOK_KEY = 'hw_current_book'
+let currentBookId = ''
+try {
+  currentBookId = localStorage.getItem(CURRENT_BOOK_KEY) ?? ''
+} catch {
+  currentBookId = ''
+}
 
 function commit(next: HomeworkDB) {
   db = next
@@ -25,6 +43,21 @@ function commit(next: HomeworkDB) {
 
 function commitDateCounts(next: Record<string, number>) {
   dateCounts = next
+  listeners.forEach((listener) => listener())
+}
+
+function commitBooks(next: HomeworkBook[]) {
+  books = next
+  listeners.forEach((listener) => listener())
+}
+
+function commitCurrentBook(id: string) {
+  currentBookId = id
+  try {
+    localStorage.setItem(CURRENT_BOOK_KEY, id)
+  } catch {
+    /* localStorage 不可用时仅保留在内存 */
+  }
   listeners.forEach((listener) => listener())
 }
 
@@ -47,12 +80,41 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T
 }
 
+/** 作业本（按孩子划分）的读写与当前选中状态 */
+export const bookStore = {
+  subscribe,
+
+  /** 读本子列表缓存（同步），需要最新数据先调用 refresh */
+  getAll(): HomeworkBook[] {
+    return books
+  },
+
+  getCurrentId(): string {
+    return currentBookId
+  },
+
+  /** 拉取作业本列表；当前选中的本子被删除时自动切到第一本 */
+  async refresh(): Promise<HomeworkBook[]> {
+    const { books: list } = await request<{ books: HomeworkBook[] }>('/api/books')
+    commitBooks(list)
+    if (!list.some((book) => book.id === currentBookId)) {
+      commitCurrentBook(list[0]?.id ?? '')
+    }
+    return list
+  },
+
+  /** 切换当前作业本 */
+  select(id: string) {
+    commitCurrentBook(id)
+  },
+}
+
 export const homeworkStore = {
   subscribe,
 
-  /** 读缓存（同步），需要最新数据时先调用 refreshDate */
-  getByDate(date: string): HomeworkItem[] {
-    return db[date] ?? EMPTY
+  /** 读某本子某天缓存（同步），需要最新数据时先调用 refreshDate */
+  getByDate(bookId: string, date: string): HomeworkItem[] {
+    return db[cacheKey(bookId, date)] ?? EMPTY
   },
 
   /** 读「哪些日期有数据」缓存（同步），需要最新数据时先调用 refreshDateCounts */
@@ -60,31 +122,33 @@ export const homeworkStore = {
     return dateCounts
   },
 
-  /** 从后端拉取哪些日期有数据，供日历圈注回显 */
-  async refreshDateCounts(): Promise<void> {
+  /** 从后端拉取当前本子哪些日期有数据，供日历圈注回显 */
+  async refreshDateCounts(bookId: string): Promise<void> {
     const { dates } = await request<{ dates: Array<{ date: string; count: number }> }>(
-      '/api/homework/dates',
+      `/api/homework/dates?bookId=${encodeURIComponent(bookId)}`,
     )
     const next: Record<string, number> = {}
     for (const { date, count } of dates) next[date] = count
     commitDateCounts(next)
   },
 
-  /** 从后端拉取某一天的数据并刷新缓存；所有工具的读写都经过这里，保证界面与管理后台一致 */
-  async refreshDate(date: string): Promise<HomeworkItem[]> {
-    const { items } = await request<{ items: HomeworkItem[] }>(`/api/homework?date=${date}`)
-    commit({ ...db, [date]: items })
+  /** 从后端拉取某本子某天的数据并刷新缓存；所有工具的读写都经过这里，保证界面与管理后台一致 */
+  async refreshDate(bookId: string, date: string): Promise<HomeworkItem[]> {
+    const { items } = await request<{ items: HomeworkItem[] }>(
+      `/api/homework?date=${date}&bookId=${encodeURIComponent(bookId)}`,
+    )
+    commit({ ...db, [cacheKey(bookId, date)]: items })
     return items
   },
 
-  /** 新增作业，后端生成 id，成功后刷新归属日期的缓存 */
-  async insert(payload: Omit<HomeworkItem, 'id' | 'createdAt' | 'updatedAt'>): Promise<HomeworkItem> {
+  /** 新增作业（写入当前指定的本子），成功后刷新归属日期的缓存 */
+  async insert(payload: HomeworkItemDraft): Promise<HomeworkItem> {
     const { item } = await request<{ item: HomeworkItem }>('/api/homework', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
-    await homeworkStore.refreshDate(item.date)
-    void homeworkStore.refreshDateCounts()
+    await homeworkStore.refreshDate(item.bookId ?? payload.bookId, item.date)
+    void homeworkStore.refreshDateCounts(payload.bookId)
     return item
   },
 
@@ -100,8 +164,9 @@ export const homeworkStore = {
       method: 'PATCH',
       body: JSON.stringify(changes),
     })
-    await homeworkStore.refreshDate(item.date)
-    void homeworkStore.refreshDateCounts()
+    const bookId = item.bookId ?? ''
+    await homeworkStore.refreshDate(bookId, item.date)
+    void homeworkStore.refreshDateCounts(bookId)
     return item
   },
 
@@ -109,26 +174,47 @@ export const homeworkStore = {
     const { removed } = await request<{ removed: HomeworkItem }>(`/api/homework/${id}`, {
       method: 'DELETE',
     })
-    await homeworkStore.refreshDate(removed.date)
-    void homeworkStore.refreshDateCounts()
+    const bookId = removed.bookId ?? ''
+    await homeworkStore.refreshDate(bookId, removed.date)
+    void homeworkStore.refreshDateCounts(bookId)
     return removed
   },
 
-  /** 清空全部：逐条删除后端数据（demo 数据量小，顺序删除即可） */
-  async clearAll(): Promise<void> {
-    const { data } = await request<{ data: HomeworkDB }>('/api/homework')
-    const ids = Object.values(data ?? {}).flatMap((items) => items.map((item) => item.id))
-    for (const id of ids) {
-      await request(`/api/homework/${id}`, { method: 'DELETE' })
+  /** 清空某本作业本的全部作业 */
+  async clearBook(bookId: string): Promise<number> {
+    const { removed } = await request<{ removed: number }>(
+      `/api/homework?bookId=${encodeURIComponent(bookId)}`,
+      { method: 'DELETE' },
+    )
+    const prefix = `${bookId}|`
+    const next: HomeworkDB = {}
+    for (const [key, items] of Object.entries(db)) {
+      if (!key.startsWith(prefix)) next[key] = items
     }
-    commit({})
+    commit(next)
     commitDateCounts({})
+    return removed
   },
 }
 
-/** 订阅某一天的作业列表 */
-export function useHomework(date: string): HomeworkItem[] {
-  return useSyncExternalStore(subscribe, () => homeworkStore.getByDate(date))
+/** 新增作业的请求体：bookId + 业务字段，id 与时间戳由后端生成 */
+export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'createdAt' | 'updatedAt'> & {
+  bookId: string
+}
+
+/** 订阅作业本列表 */
+export function useBooks(): HomeworkBook[] {
+  return useSyncExternalStore(subscribe, () => bookStore.getAll())
+}
+
+/** 订阅当前选中的作业本 id */
+export function useCurrentBookId(): string {
+  return useSyncExternalStore(subscribe, () => bookStore.getCurrentId())
+}
+
+/** 订阅某本子某一天的作业列表 */
+export function useHomework(bookId: string, date: string): HomeworkItem[] {
+  return useSyncExternalStore(subscribe, () => homeworkStore.getByDate(bookId, date))
 }
 
 /** 订阅「哪些日期有数据」（日期 → 条数），用于日历圈注回显 */

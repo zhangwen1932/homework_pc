@@ -1,7 +1,17 @@
 export type HomeworkStatus = 'todo' | 'doing' | 'done'
 
+/** 作业本（按孩子划分，一本对应一个孩子） */
+export interface HomeworkBook {
+  id: string
+  name: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface HomeworkItem {
   id: string
+  /** 归属的作业本 id */
+  bookId?: string
   /** 归属日期，格式 YYYY-MM-DD */
   date: string
   subject: string

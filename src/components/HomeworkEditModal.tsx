@@ -74,7 +74,7 @@ export default function HomeworkEditModal({ item, onClose }: HomeworkEditModalPr
       }
       const prevDate = item.date
       await homeworkStore.patch(item.id, changes)
-      if (changes.date !== prevDate) void homeworkStore.refreshDate(prevDate)
+      if (changes.date !== prevDate) void homeworkStore.refreshDate(item.bookId ?? '', prevDate)
       message.success('已保存修改')
       onClose()
     } catch (error) {

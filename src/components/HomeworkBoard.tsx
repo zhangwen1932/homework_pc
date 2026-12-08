@@ -1,9 +1,9 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
-import { Button, Card, DatePicker, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
+import { Button, Card, DatePicker, Empty, Popconfirm, Progress, Select, Statistic, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../lib/date'
-import { homeworkStore, useHomeworkDates } from '../lib/store'
+import { bookStore, homeworkStore, useBooks, useCurrentBookId, useHomeworkDates } from '../lib/store'
 import { STATUS_LABELS } from '../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../types'
 import HomeworkEditModal from './HomeworkEditModal'
@@ -14,6 +14,7 @@ interface HomeworkBoardProps {
   onShiftDate: (delta: number) => void
   onToday: () => void
   onAction: (name: string, args: Record<string, unknown>) => void
+  /** 清空当前选中的作业本 */
   onClear: () => void
 }
 
@@ -53,6 +54,11 @@ export default function HomeworkBoard({
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
+
+  /** 作业本切换器：本子列表 + 当前选中的本子（按孩子划分，本子由家长在管理后台维护） */
+  const books = useBooks()
+  const currentBookId = useCurrentBookId()
+  const currentBook = books.find((book) => book.id === currentBookId)
 
   /** 编辑弹窗：当前编辑的作业（null 表示关闭） */
   const [editing, setEditing] = useState<HomeworkItem | null>(null)
@@ -112,8 +118,18 @@ export default function HomeworkBoard({
     <section className="panel board-panel">
       <header className="panel-head">
         <div>
-          <h2>作业本</h2>
-          <p className="panel-sub">Agent 和手动操作改的是同一份数据</p>
+          <div className="board-title">
+            <h2>作业本</h2>
+            <Select
+              size="small"
+              style={{ minWidth: 128 }}
+              placeholder="选择作业本"
+              value={currentBookId || undefined}
+              onChange={(id) => bookStore.select(id)}
+              options={books.map((book) => ({ value: book.id, label: book.name }))}
+            />
+          </div>
+          <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在管理后台创建'}</p>
         </div>
         <DatePicker
           value={dayjs(dateKey)}
@@ -131,7 +147,7 @@ export default function HomeworkBoard({
             )
           }}
           onOpenChange={(open) => {
-            if (open) void homeworkStore.refreshDateCounts()
+            if (open && currentBookId) void homeworkStore.refreshDateCounts(currentBookId)
           }}
           onChange={(date) => {
             if (!date) return
@@ -202,9 +218,16 @@ export default function HomeworkBoard({
             回到今天
           </Button>
         )}
-        <Popconfirm title="清空全部" description="确定清空所有作业记录吗？" okText="清空" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={onClear}>
+        <Popconfirm
+          title="清空当前作业本"
+          description={`确定清空「${currentBook?.name ?? '当前作业本'}」里的全部作业记录吗？`}
+          okText="清空"
+          cancelText="取消"
+          okButtonProps={{ danger: true }}
+          onConfirm={onClear}
+        >
           <Button size="small" danger>
-            清空全部
+            清空本子
           </Button>
         </Popconfirm>
       </footer>

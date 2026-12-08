@@ -5,6 +5,10 @@ import { homeworkStore, uid } from './store'
 export interface ToolContext {
   /** UI 当前查看的日期，作为未显式指定日期时的默认值 */
   date: string
+  /** 当前选中的作业本 id，Agent 的所有读写都发生在这本子上 */
+  bookId: string
+  /** 当前选中的作业本名称，用于系统提示词 */
+  bookName?: string
 }
 
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
@@ -65,8 +69,8 @@ export interface DailySummary {
   pending: Array<{ id: string; subject: string; title: string; status: HomeworkStatus }>
 }
 
-export function buildDailySummary(date: string): DailySummary {
-  const items = homeworkStore.getByDate(date)
+export function buildDailySummary(bookId: string, date: string): DailySummary {
+  const items = homeworkStore.getByDate(bookId, date)
   const done = items.filter((item) => item.status === 'done').length
   const doing = items.filter((item) => item.status === 'doing').length
   const todo = items.length - done - doing
@@ -128,7 +132,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
 
   switch (name) {
     case 'list_homework': {
-      const items = await homeworkStore.refreshDate(date)
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
       const summary = items.length
         ? `${date} 共 ${items.length} 项作业：${items.map((item) => `${item.subject}·${item.title}(${statusLabel(item.status)})`).join('、')}`
         : `${date} 还没有记录任何作业`
@@ -152,7 +156,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (!subject || !title) {
         return makeTrace(name, args, false, '新增失败：学科和作业内容都不能为空')
       }
-      const existing = await homeworkStore.refreshDate(date)
+      const existing = await homeworkStore.refreshDate(ctx.bookId, date)
       const duplicated = existing.find((item) => item.subject === subject && item.title === title)
       if (duplicated) {
         return makeTrace(name, { ...args, date }, true, `${describe(duplicated)} 已存在，没有重复添加`, {
@@ -162,6 +166,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       }
       const estimated = Number(args.estimated_minutes)
       const item = await homeworkStore.insert({
+        bookId: ctx.bookId,
         date,
         subject,
         title,
@@ -181,7 +186,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (!status && !hasActual && !note) {
         return makeTrace(name, args, false, '更新失败：没有给出要修改的内容（status / actual_minutes / note）')
       }
-      const items = await homeworkStore.refreshDate(date)
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
       const targets = matchItems(items, args)
       if (!targets.length) {
         return makeTrace(name, { ...args, date }, false, `${date} 没有找到匹配的作业，可以先用 list_homework 看一下`)
@@ -207,7 +212,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
     }
 
     case 'delete_homework': {
-      const items = await homeworkStore.refreshDate(date)
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
       const targets = matchItems(items, args)
       if (!targets.length) {
         return makeTrace(name, { ...args, date }, false, `${date} 没有找到要删除的作业`)
@@ -220,8 +225,8 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
     }
 
     case 'get_daily_summary': {
-      await homeworkStore.refreshDate(date)
-      const summary = buildDailySummary(date)
+      await homeworkStore.refreshDate(ctx.bookId, date)
+      const summary = buildDailySummary(ctx.bookId, date)
       const text = summary.total
         ? `${date} 共 ${summary.total} 项，已完成 ${summary.done} 项（${summary.doneRate}%）${summary.actualMinutes ? `，累计用时 ${humanizeMinutes(summary.actualMinutes)}` : ''}${summary.pending.length ? `；未完成：${summary.pending.map((item) => `${item.subject}·${item.title}`).join('、')}` : '；全部完成 🎉'}`
         : `${date} 还没有记录作业`
@@ -260,7 +265,7 @@ export const toolSchemas: ToolSchema[] = [
     type: 'function',
     function: {
       name: 'add_homework',
-      description: '新增一项作业。用户说"今天有/还有/老师布置了……"时使用。',
+      description: '新增一项作业（写入当前选中的作业本，一本作业本对应一个孩子）。用户说"今天有/还有/老师布置了……"时使用。',
       parameters: {
         type: 'object',
         properties: {

@@ -42,7 +42,41 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS book (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 `)
+
+/** 旧库迁移：homework 表补 book_id 列（一本作业本对应一个孩子） */
+const homeworkHasBookColumn = db
+  .prepare('PRAGMA table_info(homework)')
+  .all()
+  .some((col) => col.name === 'book_id')
+if (!homeworkHasBookColumn) {
+  db.exec('ALTER TABLE homework ADD COLUMN book_id TEXT')
+}
+
+/** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
+function ensureDefaultBook() {
+  const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
+  let bookId = first?.id
+  if (!bookId) {
+    bookId = uid('book')
+    const now = Date.now()
+    db.prepare('INSERT INTO book (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(
+      bookId,
+      '默认作业本',
+      now,
+      now,
+    )
+  }
+  db.prepare('UPDATE homework SET book_id = ? WHERE book_id IS NULL').run(bookId)
+}
+
+ensureDefaultBook()
 
 /** 供其他模块（如配置表）复用同一个数据库连接 */
 export { db }
@@ -52,6 +86,7 @@ function toItem(row) {
   if (!row) return undefined
   return {
     id: row.id,
+    bookId: row.book_id ?? undefined,
     date: row.date,
     subject: row.subject,
     title: row.title,
@@ -65,14 +100,16 @@ function toItem(row) {
 }
 
 const insertStmt = db.prepare(
-  `INSERT INTO homework (id, date, subject, title, status, estimated_minutes, actual_minutes, note, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 )
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
-const byDateStmt = db.prepare('SELECT * FROM homework WHERE date = ? ORDER BY rowid')
+const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND book_id = ? ORDER BY rowid')
 const allStmt = db.prepare('SELECT * FROM homework ORDER BY rowid')
-const dateCountStmt = db.prepare('SELECT date, COUNT(*) AS count FROM homework GROUP BY date ORDER BY date')
+const dateCountByBookStmt =
+  'SELECT date, COUNT(*) AS count FROM homework WHERE book_id = ? GROUP BY date ORDER BY date'
 const deleteStmt = db.prepare('DELETE FROM homework WHERE id = ?')
+const deleteByBookStmt = db.prepare('DELETE FROM homework WHERE book_id = ?')
 
 /** patch 支持修改的字段：JS 属性名 → 数据库列名 */
 const PATCHABLE = {
@@ -86,7 +123,7 @@ const PATCHABLE = {
 }
 
 export const homeworkStore = {
-  /** 全部数据按日期分组：{ 'YYYY-MM-DD': HomeworkItem[] } */
+  /** 全部数据按日期分组：{ 'YYYY-MM-DD': HomeworkItem[] }（跨本子，仅供管理后台） */
   getAll() {
     const grouped = {}
     for (const row of allStmt.iterate()) {
@@ -95,13 +132,14 @@ export const homeworkStore = {
     return grouped
   },
 
-  getByDate(date) {
-    return byDateStmt.all(date).map(toItem)
+  /** 某本作业本某一天的作业 */
+  getByDate(date, bookId) {
+    return byDateBookStmt.all(date, bookId).map(toItem)
   },
 
-  /** 数据库里有哪些日期有数据：[{ date: 'YYYY-MM-DD', count }]，供日历打点回显 */
-  getDateCounts() {
-    return dateCountStmt.all().map((row) => ({ date: row.date, count: Number(row.count) }))
+  /** 某本作业本里哪些日期有数据：[{ date, count }]，供日历圈注回显 */
+  getDateCounts(bookId) {
+    return db.prepare(dateCountByBookStmt).all(bookId).map((row) => ({ date: row.date, count: Number(row.count) }))
   },
 
   findById(id) {
@@ -111,6 +149,7 @@ export const homeworkStore = {
   insert(item) {
     insertStmt.run(
       item.id,
+      item.bookId,
       item.date,
       item.subject,
       item.title,
@@ -143,6 +182,52 @@ export const homeworkStore = {
     const existing = homeworkStore.findById(id)
     if (!existing) return undefined
     deleteStmt.run(id)
+    return existing
+  },
+
+  /** 清空某本作业本的所有作业，返回删除条数 */
+  clearByBook(bookId) {
+    const info = deleteByBookStmt.run(bookId)
+    return Number(info.changes)
+  },
+}
+
+/** 行 → 前端 HomeworkBook 形状 */
+function toBook(row) {
+  if (!row) return undefined
+  return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at }
+}
+
+const bookAllStmt = db.prepare('SELECT * FROM book ORDER BY created_at')
+const bookByIdStmt = db.prepare('SELECT * FROM book WHERE id = ?')
+const bookInsertStmt = db.prepare('INSERT INTO book (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+
+export const bookStore = {
+  getAll() {
+    return bookAllStmt.all().map(toBook)
+  },
+
+  findById(id) {
+    return toBook(bookByIdStmt.get(id))
+  },
+
+  insert(name) {
+    const item = { id: uid('book'), name, createdAt: Date.now(), updatedAt: Date.now() }
+    bookInsertStmt.run(item.id, item.name, item.createdAt, item.updatedAt)
+    return item
+  },
+
+  patch(id, name) {
+    db.prepare('UPDATE book SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id)
+    return bookStore.findById(id)
+  },
+
+  /** 删除作业本并连带清掉其中的所有作业 */
+  remove(id) {
+    const existing = bookStore.findById(id)
+    if (!existing) return undefined
+    deleteByBookStmt.run(id)
+    db.prepare('DELETE FROM book WHERE id = ?').run(id)
     return existing
   },
 }

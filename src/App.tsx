@@ -5,7 +5,7 @@ import HomeworkBoard from './components/HomeworkBoard'
 import { runAgent } from './lib/agent'
 import { getLlmStatus } from './lib/llm'
 import { shiftDateKey, todayKey } from './lib/date'
-import { homeworkStore, uid, useHomework } from './lib/store'
+import { bookStore, homeworkStore, uid, useBooks, useCurrentBookId, useHomework } from './lib/store'
 import { executeTool } from './lib/tools'
 import type { AgentMode, ChatMessage } from './types'
 
@@ -22,13 +22,17 @@ export default function App() {
     {
       id: uid('msg'),
       role: 'assistant',
-      content: '你好，我是作业小管家 👋\n直接用一句话告诉我孩子的作业情况，我会自动调用工具记录到右边的作业本上。',
+      content:
+        '你好，我是作业小管家 👋\n直接用一句话告诉我孩子的作业情况，我会自动调用工具记录到右边当前选中的作业本上（支持按孩子建多本，在看板右上角切换）。',
     },
   ])
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<AgentMode>('none')
   const [modeNote, setModeNote] = useState('检测模型中…')
-  const items = useHomework(dateKey)
+  const books = useBooks()
+  const bookId = useCurrentBookId()
+  const bookName = books.find((book) => book.id === bookId)?.name
+  const items = useHomework(bookId, dateKey)
 
   useEffect(() => {
     void getLlmStatus().then((status) => {
@@ -38,26 +42,35 @@ export default function App() {
     })
   }, [])
 
-  /** 看板数据从后端拉取，切换日期时重新加载 */
+  /** 拉取作业本列表（按孩子划分），并确保当前选中的本子有效 */
   useEffect(() => {
-    homeworkStore.refreshDate(dateKey).catch((error) => {
-      console.error('加载作业数据失败', error)
-    })
-  }, [dateKey])
-
-  /** 拉取哪些日期有数据，供日历圈注回显 */
-  useEffect(() => {
-    homeworkStore.refreshDateCounts().catch((error) => {
-      console.error('加载日期数据失败', error)
+    bookStore.refresh().catch((error) => {
+      console.error('加载作业本失败', error)
     })
   }, [])
+
+  /** 看板数据从后端拉取，切换日期或本子时重新加载 */
+  useEffect(() => {
+    if (!bookId) return
+    homeworkStore.refreshDate(bookId, dateKey).catch((error) => {
+      console.error('加载作业数据失败', error)
+    })
+  }, [bookId, dateKey])
+
+  /** 拉取当前本子哪些日期有数据，供日历圈注回显 */
+  useEffect(() => {
+    if (!bookId) return
+    homeworkStore.refreshDateCounts(bookId).catch((error) => {
+      console.error('加载日期数据失败', error)
+    })
+  }, [bookId])
 
   const handleSend = useCallback(
     async (text: string, image?: string) => {
       setMessages((prev) => [...prev, { id: uid('msg'), role: 'user', content: text, image }])
       setBusy(true)
       try {
-        const result = await runAgent(text, { date: dateKey }, image)
+        const result = await runAgent(text, { date: dateKey, bookId, bookName }, image)
         console.log('result', result);
         setMessages((prev) => [
           ...prev,
@@ -84,14 +97,14 @@ export default function App() {
         setBusy(false)
       }
     },
-    [dateKey],
+    [dateKey, bookId, bookName],
   )
 
   /** 看板上的手动按钮复用同一套工具，保证两边的行为一致 */
   const handleAction = useCallback(
     async (name: string, args: Record<string, unknown>) => {
       try {
-        const trace = await executeTool(name, args, { date: dateKey })
+        const trace = await executeTool(name, args, { date: dateKey, bookId, bookName })
         setMessages((prev) => [
           ...prev,
           { id: uid('msg'), role: 'assistant', content: trace.summary, trace: [trace], mode: 'manual' },
@@ -108,7 +121,7 @@ export default function App() {
         ])
       }
     },
-    [dateKey],
+    [dateKey, bookId, bookName],
   )
 
   return (
@@ -142,7 +155,9 @@ export default function App() {
           onShiftDate={(delta) => setDateKey((current) => shiftDateKey(current, delta))}
           onToday={() => setDateKey(todayKey())}
           onAction={handleAction}
-          onClear={() => void homeworkStore.clearAll()}
+          onClear={() => {
+            if (bookId) void homeworkStore.clearBook(bookId)
+          }}
         />
       </main>
     </div>
