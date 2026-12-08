@@ -58,6 +58,9 @@ export function llmRouter() {
       const started = Date.now()
       /** 请求体里注入数据库配置的模型名（前端不发 model，以此保证后台改模型即时生效） */
       const payload = { model, ...req.body }
+      const messages = Array.isArray(payload.messages) ? payload.messages.length : 0
+      const tools = Array.isArray(payload.tools) ? payload.tools.length : 0
+      console.log(`[llm] → POST ${baseUrl}/chat/completions model=${model} messages=${messages} tools=${tools}`)
       const upstream = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -67,11 +70,23 @@ export function llmRouter() {
         body: JSON.stringify(payload),
       })
       const text = await upstream.text()
-      console.log(`[llm] model=${model} status=${upstream.status} ${Date.now() - started}ms`)
+      /** 尝试从响应里提取 token 用量，便于观察消耗 */
+      let usage = ''
+      try {
+        const u = JSON.parse(text)?.usage
+        if (u) usage = ` tokens=${u.prompt_tokens ?? '?'}in+${u.completion_tokens ?? '?'}out`
+      } catch {
+        /* 非 JSON 响应不统计 token */
+      }
+      console.log(`[llm] ← status=${upstream.status} ${Date.now() - started}ms${usage}`)
+      if (upstream.status >= 400) {
+        console.error(`[llm] 上游错误响应: ${text.slice(0, 300)}`)
+      }
       res.statusCode = upstream.status
       res.type('application/json; charset=utf-8')
       res.send(text)
     } catch (error) {
+      console.error(`[llm] 请求异常: ${error instanceof Error ? error.message : String(error)}`)
       res.status(502).json({
         ok: false,
         reason: 'upstream_error',
