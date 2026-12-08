@@ -318,20 +318,15 @@ body {
   padding: 4px 18px 12px;
 }
 
-.subject-group {
-  margin-bottom: 16px;
+/* 学科 tab 标签文字 */
+.board-tab-label {
+  font-weight: 600;
+  font-size: 13px;
 }
 
-.subject-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.subject-count {
-  font-size: 11px;
-  color: var(--muted);
+/* tab 内容区不用默认的动画占位，卡片间距沿用 hw-card */
+.board-tabs .ant-tabs-content-holder {
+  padding-top: 8px;
 }
 
 .hw-card {
@@ -565,10 +560,24 @@ body {
 
 .board-foot {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--border);
+}
+
+/* 底部当日待完成总数（醒目红） */
+.board-foot-pending {
+  font-size: 13px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.board-foot-pending strong {
+  color: #ef4444;
+  font-size: 16px;
+  margin: 0 2px;
 }
 
 /* ---------- 日历圈注 ---------- */

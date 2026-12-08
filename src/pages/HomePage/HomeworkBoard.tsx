@@ -1,7 +1,7 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
-import { Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tag } from 'antd'
+import { Badge, Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tabs, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { type CSSProperties, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
 import { bookStore, homeworkStore, useBooks, useCurrentBookId, useHomeworkDates } from '../../lib/store'
@@ -24,13 +24,9 @@ function subjectHue(subject: string): number {
   return hash
 }
 
-function subjectStyle(subject: string): CSSProperties {
-  const hue = subjectHue(subject)
-  return {
-    background: `hsl(${hue} 85% 96%)`,
-    color: `hsl(${hue} 55% 33%)`,
-    borderColor: `hsl(${hue} 70% 88%)`,
-  }
+/** 学科标签文字颜色（按学科名稳定取色） */
+function subjectTextColor(subject: string): string {
+  return `hsl(${subjectHue(subject)} 55% 33%)`
 }
 
 export default function HomeworkBoard({
@@ -175,50 +171,62 @@ export default function HomeworkBoard({
             }
           />
         ) : (
-          Array.from(groups, ([subject, group]) => (
-            <div className="subject-group" key={subject}>
-              <div className="subject-title">
-                <Tag style={{ ...subjectStyle(subject), marginInlineEnd: 0 }}>{subject}</Tag>
-                <span className="subject-count">{group.length} 项</span>
-              </div>
-              {group.map((item) => (
-                <Card
-                  key={item.id}
-                  size="small"
-                  className={`hw-card hw-card-${item.status}`}
-                  actions={renderActions(item)}
-                >
-                  <div className="card-title">{item.title}</div>
-                  {item.images?.length ? (
-                    <div className="card-image">
-                      <AntImage.PreviewGroup>
-                        {item.images.map((img, index) => (
-                          <AntImage
-                            key={`${index}-${img.length}`}
-                            src={img}
-                            alt={`作业图片${index + 1}`}
-                            width={64}
-                            height={64}
-                            style={{ borderRadius: 8, objectFit: 'cover' }}
-                          />
-                        ))}
-                      </AntImage.PreviewGroup>
+          <Tabs
+            className="board-tabs"
+            items={Array.from(groups, ([subject, group]) => {
+              /** 该学科未完成数，用角标挂在 tab 文字右上角 */
+              const pending = group.filter((item) => item.status !== 'done').length
+              return {
+                key: subject,
+                label: (
+                  <Badge count={pending} size="small" color="#ef4444" offset={[4, -3]} title={`${pending} 项未完成`}>
+                    <span className="board-tab-label" style={{ color: subjectTextColor(subject) }}>
+                      {subject}
+                    </span>
+                  </Badge>
+                ),
+                children: group.map((item) => (
+                  <Card
+                    key={item.id}
+                    size="small"
+                    className={`hw-card hw-card-${item.status}`}
+                    actions={renderActions(item)}
+                  >
+                    <div className="card-title">{item.title}</div>
+                    {item.images?.length ? (
+                      <div className="card-image">
+                        <AntImage.PreviewGroup>
+                          {item.images.map((img, index) => (
+                            <AntImage
+                              key={`${index}-${img.length}`}
+                              src={img}
+                              alt={`作业图片${index + 1}`}
+                              width={64}
+                              height={64}
+                              style={{ borderRadius: 8, objectFit: 'cover' }}
+                            />
+                          ))}
+                        </AntImage.PreviewGroup>
+                      </div>
+                    ) : null}
+                    <div className="card-meta">
+                      <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                      {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
+                      {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
+                      {item.note ? <span className="card-note">{item.note}</span> : null}
                     </div>
-                  ) : null}
-                  <div className="card-meta">
-                    <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
-                    {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
-                    {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
-                    {item.note ? <span className="card-note">{item.note}</span> : null}
-                  </div>
-                </Card>
-              ))}
-            </div>
-          ))
+                  </Card>
+                )),
+              }
+            })}
+          />
         )}
       </div>
 
       <footer className="board-foot">
+        <span className="board-foot-pending">
+          今日待完成 <strong>{items.length - done}</strong> 项
+        </span>
         {dateKey !== todayKey() && (
           <Button size="small" onClick={onToday}>
             回到今天
