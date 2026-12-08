@@ -1,11 +1,12 @@
-import { DeleteOutlined } from '@ant-design/icons'
-import { Button, DatePicker, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
+import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { Button, Card, DatePicker, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
 import dayjs from 'dayjs'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../lib/date'
 import { homeworkStore, useHomeworkDates } from '../lib/store'
 import { STATUS_LABELS } from '../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../types'
+import HomeworkEditModal from './HomeworkEditModal'
 
 interface HomeworkBoardProps {
   dateKey: string
@@ -52,6 +53,53 @@ export default function HomeworkBoard({
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
+
+  /** 编辑弹窗：当前编辑的作业（null 表示关闭） */
+  const [editing, setEditing] = useState<HomeworkItem | null>(null)
+
+  /** 卡片底部操作按钮：状态流转 + 编辑 + 删除 */
+  const renderActions = (item: HomeworkItem): ReactNode[] => [
+    ...(item.status === 'todo'
+      ? [
+          <Button key="start" size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}>
+            开始
+          </Button>,
+        ]
+      : []),
+    ...(item.status !== 'done'
+      ? [
+          <Button
+            key="done"
+            size="small"
+            type="primary"
+            onClick={() => onAction('update_homework', { id: item.id, status: 'done' })}
+          >
+            完成
+          </Button>,
+        ]
+      : []),
+    ...(item.status === 'done'
+      ? [
+          <Button key="undo" size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'todo' })}>
+            撤销
+          </Button>,
+        ]
+      : []),
+    <Button key="edit" size="small" icon={<EditOutlined />} onClick={() => setEditing(item)}>
+      编辑
+    </Button>,
+    <Popconfirm
+      key="delete"
+      title="删除作业"
+      description="确定删除这条作业记录吗？"
+      okText="删除"
+      cancelText="取消"
+      okButtonProps={{ danger: true }}
+      onConfirm={() => onAction('delete_homework', { id: item.id })}
+    >
+      <Button size="small" danger icon={<DeleteOutlined />} />
+    </Popconfirm>,
+  ]
 
   const groups = new Map<string, HomeworkItem[]>()
   for (const item of items) {
@@ -128,48 +176,20 @@ export default function HomeworkBoard({
                 <span className="subject-count">{group.length} 项</span>
               </div>
               {group.map((item) => (
-                <article className={`card status-${item.status}`} key={item.id}>
-                  <div className="card-main">
-                    <div className="card-title">{item.title}</div>
-                    <div className="card-meta">
-                      <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
-                      {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
-                      {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
-                      {item.note ? <span className="card-note">{item.note}</span> : null}
-                    </div>
+                <Card
+                  key={item.id}
+                  size="small"
+                  className={`hw-card hw-card-${item.status}`}
+                  actions={renderActions(item)}
+                >
+                  <div className="card-title">{item.title}</div>
+                  <div className="card-meta">
+                    <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                    {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
+                    {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
+                    {item.note ? <span className="card-note">{item.note}</span> : null}
                   </div>
-                  <div className="card-actions">
-                    {item.status === 'todo' && (
-                      <Button size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}>
-                        开始
-                      </Button>
-                    )}
-                    {item.status !== 'done' && (
-                      <Button
-                        size="small"
-                        type="primary"
-                        onClick={() => onAction('update_homework', { id: item.id, status: 'done' })}
-                      >
-                        完成
-                      </Button>
-                    )}
-                    {item.status === 'done' && (
-                      <Button size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'todo' })}>
-                        撤销
-                      </Button>
-                    )}
-                    <Popconfirm
-                      title="删除作业"
-                      description="确定删除这条作业记录吗？"
-                      okText="删除"
-                      cancelText="取消"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => onAction('delete_homework', { id: item.id })}
-                    >
-                      <Button size="small" danger icon={<DeleteOutlined />} />
-                    </Popconfirm>
-                  </div>
-                </article>
+                </Card>
               ))}
             </div>
           ))
@@ -188,6 +208,8 @@ export default function HomeworkBoard({
           </Button>
         </Popconfirm>
       </footer>
+
+      <HomeworkEditModal item={editing} onClose={() => setEditing(null)} />
     </section>
   )
 }

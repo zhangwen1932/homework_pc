@@ -334,34 +334,22 @@ body {
   color: var(--muted);
 }
 
-.card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 11px 12px;
+.hw-card {
   margin-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: #fff;
 }
 
-.card.status-doing {
+.hw-card.hw-card-doing {
   border-color: #c7d2fe;
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.card.status-done {
+.hw-card.hw-card-done {
   background: #fafbfe;
 }
 
-.card.status-done .card-title {
+.hw-card-done .card-title {
   color: var(--muted);
   text-decoration: line-through;
-}
-
-.card-main {
-  min-width: 0;
 }
 
 .card-title {
@@ -382,12 +370,6 @@ body {
 
 .card-note {
   color: #8b5cf6;
-}
-
-.card-actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
 }
 
 .board-foot {

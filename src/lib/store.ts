@@ -88,7 +88,14 @@ export const homeworkStore = {
     return item
   },
 
-  async patch(id: string, changes: Partial<HomeworkItem>): Promise<HomeworkItem> {
+  /** 局部更新字段；estimated/actualMinutes 传 null 表示清空，note 传空字符串表示清空 */
+  async patch(
+    id: string,
+    changes: Partial<Omit<HomeworkItem, 'estimatedMinutes' | 'actualMinutes'>> & {
+      estimatedMinutes?: number | null
+      actualMinutes?: number | null
+    },
+  ): Promise<HomeworkItem> {
     const { item } = await request<{ item: HomeworkItem }>(`/api/homework/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(changes),
