@@ -131,6 +131,11 @@ const recentColumns: TableProps<RecentRow>['columns'] = [
   { title: '记录时间', dataIndex: 'createdAt', render: (createdAt: number) => formatTime(createdAt) },
 ]
 
+/** 不带 date 时接口返回按日期分组的对象，这里摊平成列表 */
+function flattenHomework(json: { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }) {
+  return Array.isArray(json.data) ? json.data : Object.values(json.data ?? {}).flat()
+}
+
 export default function AdminApp() {
   const { message } = App.useApp()
   /** undefined = 正在检查登录态；null = 未登录；否则为已登录用户 */
@@ -162,12 +167,24 @@ export default function AdminApp() {
     if (me?.role === 'user') void bookStore.refresh()
   }, [me])
 
+  /** 普通用户（家长端）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
+  useEffect(() => {
+    if (me?.role !== 'user' || !currentBookId) return
+    fetch(`${API_BASE}/api/homework?bookId=${encodeURIComponent(currentBookId)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error('接口请求失败')
+        setItems(flattenHomework((await res.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }))
+        setError('')
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+  }, [me, currentBookId])
+
   const load = useCallback(async (role: 'admin' | 'user') => {
     try {
       const statusRes = await fetch(`${API_BASE}/api/llm/status`)
       if (!statusRes.ok) throw new Error('接口请求失败')
       setStatus((await statusRes.json()) as LlmStatus)
-      /** 模型配置与作业数据仅管理员可见；普通用户改为维护当前作业本 */
+      /** 模型配置仅管理员可见；普通用户（家长）可见统计卡并切换当前作业本 */
       if (role === 'admin') {
         const [configRes, hwRes, booksRes] = await Promise.all([
           fetch(`${API_BASE}/api/llm/config`),
@@ -176,15 +193,12 @@ export default function AdminApp() {
         ])
         if (!configRes.ok || !hwRes.ok || !booksRes.ok) throw new Error('接口请求失败')
         const configJson = (await configRes.json()) as LlmConfigView
-        const hwJson = (await hwRes.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }
-        /** 不带 date 时接口返回按日期分组的对象，这里摊平成列表 */
-        const raw = hwJson.data
-        setItems(Array.isArray(raw) ? raw : Object.values(raw ?? {}).flat())
+        setItems(flattenHomework((await hwRes.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }))
         const booksJson = (await booksRes.json()) as { books?: HomeworkBook[] }
         setBooks(booksJson.books ?? [])
         setConfig(configJson)
       } else {
-        setItems([])
+        /** 普通用户的作业数据由下方 effect 按当前作业本拉取 */
         setConfig(null)
       }
       setError('')
@@ -219,6 +233,7 @@ export default function AdminApp() {
       await fetch(`${API_BASE}/api/auth/logout`, { method: 'POST', credentials: 'include' })
     } finally {
       setMe(null)
+      setItems([])
     }
   }, [])
 
@@ -423,7 +438,7 @@ export default function AdminApp() {
       <header className="admin-head">
         <div>
           <h1>作业小管家 · 家长端</h1>
-          <p>管理员查看作业数据统计与模型配置，普通用户可切换当前作业本</p>
+          <p>管理员可管理作业数据与模型配置，普通用户可切换当前作业本并查看其统计</p>
         </div>
         <div className="head-side">
           <Tag color={status?.configured ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
@@ -432,6 +447,19 @@ export default function AdminApp() {
           <Tag color={me.role === 'admin' ? 'geekblue' : 'green'} style={{ marginInlineEnd: 0 }}>
             {me.role === 'admin' ? `管理员 · ${me.username}` : `普通用户 · ${me.username}`}
           </Tag>
+          {me.role === 'user' && (
+            <Space size={4}>
+              <span className="text-muted">当前作业本</span>
+              <Select
+                size="small"
+                style={{ minWidth: 130 }}
+                placeholder="选择作业本"
+                value={currentBookId}
+                onChange={(id) => bookStore.select(id)}
+                options={switchableBooks.map((book) => ({ value: book.id, label: book.name }))}
+              />
+            </Space>
+          )}
           {me.role === 'admin' && (
             <Button size="small" icon={<ReloadOutlined />} onClick={() => void load(me.role)}>
               刷新数据
@@ -450,7 +478,7 @@ export default function AdminApp() {
         <Alert type="error" showIcon style={{ marginBottom: 16 }} message={`数据加载失败：${error}`} description="请确认后端服务已启动" />
       )}
 
-      {me.role === 'admin' && (
+      {me.role === 'user' && (
         <section className="stat-cards">
           <div className="stat-card">
             <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
@@ -547,8 +575,28 @@ export default function AdminApp() {
 
             <section className="panel">
               <div className="panel-head">
+                <h2>最近记录</h2>
+                <p className="panel-sub">最新 20 条作业记录</p>
+              </div>
+              <Table<RecentRow>
+                size="small"
+                rowKey="id"
+                columns={recentColumns}
+                dataSource={recentItems}
+                loading={!loaded}
+                pagination={false}
+                className="panel-table"
+              />
+            </section>
+          </>
+        )}
+
+        {me.role === 'user' && (
+          <>
+            <section className="panel">
+              <div className="panel-head">
                 <h2>每日概览</h2>
-                <p className="panel-sub">按日期统计作业完成情况</p>
+                <p className="panel-sub">当前作业本按日期统计作业完成情况</p>
               </div>
               <Table<DailyRow>
                 size="small"
@@ -564,45 +612,29 @@ export default function AdminApp() {
             <section className="panel">
               <div className="panel-head">
                 <h2>学科分布</h2>
-                <p className="panel-sub">各学科任务量与用时</p>
-              </div>
-              <div className="subject-list">
-                {subjectRows.map((row) => {
-                  const percent = overview.total ? Math.round((row.total / overview.total) * 100) : 0
-                  return (
-                    <div key={row.subject} className="subject-row">
-                      <div className="subject-row-head">
-                        <strong>{row.subject}</strong>
-                        <span>
-                          {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
-                        </span>
-                      </div>
-                      <Progress
-                        percent={percent}
-                        size="small"
-                        strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
-                      />
+              <p className="panel-sub">当前作业本各学科任务量与用时</p>
+            </div>
+            <div className="subject-list">
+              {subjectRows.map((row) => {
+                const percent = overview.total ? Math.round((row.total / overview.total) * 100) : 0
+                return (
+                  <div key={row.subject} className="subject-row">
+                    <div className="subject-row-head">
+                      <strong>{row.subject}</strong>
+                      <span>
+                        {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
+                      </span>
                     </div>
-                  )
-                })}
-                {loaded && !subjectRows.length && <Alert type="info" showIcon={false} message="暂无数据" />}
+                    <Progress
+                      percent={percent}
+                      size="small"
+                      strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
+                    />
+                  </div>
+                )
+              })}
+              {loaded && !subjectRows.length && <Alert type="info" showIcon={false} message="暂无数据" />}
               </div>
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <h2>最近记录</h2>
-                <p className="panel-sub">最新 20 条作业记录</p>
-              </div>
-              <Table<RecentRow>
-                size="small"
-                rowKey="id"
-                columns={recentColumns}
-                dataSource={recentItems}
-                loading={!loaded}
-                pagination={false}
-                className="panel-table"
-              />
             </section>
           </>
         )}
@@ -688,26 +720,6 @@ export default function AdminApp() {
                   )}
                 </Space>
               </Form>
-            </div>
-          </section>
-        )}
-
-        {me.role === 'user' && (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>切换作业本</h2>
-              <p className="panel-sub">切换后，前台首页将展示该作业本的作业内容</p>
-            </div>
-            <div className="config-body">
-              <Select
-                size="large"
-                style={{ width: '100%' }}
-                placeholder="选择当前作业本"
-                value={currentBookId}
-                onChange={(id) => bookStore.select(id)}
-                options={switchableBooks.map((book) => ({ value: book.id, label: book.name }))}
-              />
-              <Alert type="info" showIcon={false} message="查看与记录作业请前往前台首页。" />
             </div>
           </section>
         )}

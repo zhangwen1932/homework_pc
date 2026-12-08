@@ -140,6 +140,7 @@ const insertStmt = db.prepare(
 )
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
 const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND book_id = ? ORDER BY rowid')
+const byBookStmt = db.prepare('SELECT * FROM homework WHERE book_id = ? ORDER BY rowid')
 const allStmt = db.prepare('SELECT * FROM homework ORDER BY rowid')
 const dateCountByBookStmt =
   'SELECT date, COUNT(*) AS count FROM homework WHERE book_id = ? GROUP BY date ORDER BY date'
@@ -165,6 +166,15 @@ export const homeworkStore = {
   getAll() {
     const grouped = {}
     for (const row of allStmt.iterate()) {
+      ;(grouped[row.date] ??= []).push(toItem(row))
+    }
+    return grouped
+  },
+
+  /** 某本作业本的全部数据按日期分组（家长端统计卡跟随当前作业本） */
+  getByBook(bookId) {
+    const grouped = {}
+    for (const row of byBookStmt.iterate(bookId)) {
       ;(grouped[row.date] ??= []).push(toItem(row))
     }
     return grouped

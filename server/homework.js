@@ -96,7 +96,7 @@ export function booksRouter() {
 export function homeworkRouter() {
   const router = Router()
 
-  /** GET /api/homework?date=&bookId=：查某本作业本某天数据；不带 date 返回全部（管理后台用） */
+  /** GET /api/homework?date=&bookId=：查某本作业本某天数据；不带 date 时带 bookId 返回该本全部数据（家长端统计卡），否则返回全部（管理员） */
   router.get('/', (req, res) => {
     const date = req.query.date
     if (typeof date === 'string' && date) {
@@ -110,6 +110,15 @@ export function homeworkRouter() {
         return
       }
       res.json({ ok: true, date, items: homeworkStore.getByDate(date, book.id) })
+      return
+    }
+    const book = findBook(req.query.bookId)
+    if (req.query.bookId && !book) {
+      res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
+      return
+    }
+    if (book) {
+      res.json({ ok: true, data: homeworkStore.getByBook(book.id) })
       return
     }
     res.json({ ok: true, data: homeworkStore.getAll() })
