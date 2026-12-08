@@ -77,6 +77,11 @@ if (!homeworkColumns.includes('completed_at')) {
   db.exec('ALTER TABLE homework ADD COLUMN completed_at INTEGER')
 }
 
+/** 旧库迁移：homework 表补核对时间列（毫秒时间戳，家长核对后记录；NULL 表示未核对） */
+if (!homeworkColumns.includes('verified_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN verified_at INTEGER')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -129,14 +134,15 @@ function toItem(row) {
     completedAt: row.completed_at ?? undefined,
     note: row.note ?? undefined,
     images,
+    verifiedAt: row.verified_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
 }
 
 const insertStmt = db.prepare(
-  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, images, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, images, verified_at, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 )
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
 const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND book_id = ? ORDER BY rowid')
@@ -159,10 +165,11 @@ const PATCHABLE = {
   completedAt: 'completed_at',
   note: 'note',
   images: 'images',
+  verifiedAt: 'verified_at',
 }
 
 export const homeworkStore = {
-  /** 全部数据按日期分组：{ 'YYYY-MM-DD': HomeworkItem[] }（跨本子，仅供管理后台） */
+  /** 全部数据按日期分组：{ 'YYYY-MM-DD': HomeworkItem[] }（跨本子，仅供家长端） */
   getAll() {
     const grouped = {}
     for (const row of allStmt.iterate()) {
@@ -206,6 +213,7 @@ export const homeworkStore = {
       item.actualMinutes ?? null,
       item.note ?? null,
       serializeImages(item.images),
+      item.verifiedAt ?? null,
       item.createdAt,
       item.updatedAt,
     )

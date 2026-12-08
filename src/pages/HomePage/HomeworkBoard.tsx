@@ -48,7 +48,7 @@ export default function HomeworkBoard({
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
 
-  /** 作业本切换器：本子列表 + 当前选中的本子（按孩子划分，本子由家长在管理后台维护） */
+  /** 作业本切换器：本子列表 + 当前选中的本子（按孩子划分，本子由家长在家长端维护） */
   const books = useBooks()
   const currentBookId = useCurrentBookId()
   const currentBook = books.find((book) => book.id === currentBookId)
@@ -119,7 +119,7 @@ export default function HomeworkBoard({
               options={books.map((book) => ({ value: book.id, label: book.name }))}
             />
           </div>
-          <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在管理后台创建'}</p>
+          <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在家长端创建'}</p>
         </div>
         <DatePicker
           value={dayjs(dateKey)}

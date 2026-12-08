@@ -43,7 +43,7 @@ export function sessionCookie(token, maxAge) {
 export function requireAdmin(req, res, next) {
   const user = currentUser(req)
   if (!user) {
-    res.status(401).json({ ok: false, message: '未登录，请先登录管理后台' })
+    res.status(401).json({ ok: false, message: '未登录，请先登录家长端' })
     return
   }
   if (user.role !== 'admin') {

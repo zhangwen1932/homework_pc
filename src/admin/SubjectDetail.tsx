@@ -24,6 +24,8 @@ interface SubjectDetailProps {
   bookName?: string
   /** 该学科下的全部作业记录（已按当前作业本过滤） */
   items: HomeworkItem[]
+  /** 切换某条记录的家长核对状态 */
+  onToggleVerified: (item: HomeworkItem) => void
   onBack: () => void
 }
 
@@ -33,8 +35,10 @@ function formatClock(ts: number) {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-const columns: TableProps<HomeworkItem>['columns'] = [
-  { title: '日期', dataIndex: 'date', width: 110 },
+/** 作业记录列定义（核对列依赖切换回调，需在组件内构建） */
+function buildColumns(onToggleVerified: (item: HomeworkItem) => void): TableProps<HomeworkItem>['columns'] {
+  return [
+    { title: '日期', dataIndex: 'date', width: 110 },
   {
     title: '作业内容',
     dataIndex: 'title',
@@ -79,10 +83,24 @@ const columns: TableProps<HomeworkItem>['columns'] = [
         ? `${item.startedAt ? formatClock(item.startedAt) : '—'} ~ ${item.completedAt ? formatClock(item.completedAt) : '—'}`
         : '—',
   },
-]
+  {
+    title: '核对',
+    dataIndex: 'verifiedAt',
+    width: 120,
+    render: (_, item) => (
+      <span className="subject-verify-cell">
+        <Tag color={item.verifiedAt ? 'success' : 'default'}>{item.verifiedAt ? '已核对' : '未核对'}</Tag>
+        <Button size="small" type="link" onClick={() => onToggleVerified(item)}>
+          {item.verifiedAt ? '撤销' : '核对'}
+        </Button>
+      </span>
+    ),
+  },
+  ]
+}
 
 /** 家长端学科详情页：展示某本作业本某个学科的全部作业内容、完成情况与用时 */
-export default function SubjectDetail({ subject, bookName, items, onBack }: SubjectDetailProps) {
+export default function SubjectDetail({ subject, bookName, items, onToggleVerified, onBack }: SubjectDetailProps) {
   const sorted = useMemo(
     () => [...items].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
     [items],
@@ -150,7 +168,7 @@ export default function SubjectDetail({ subject, bookName, items, onBack }: Subj
         <Table<HomeworkItem>
           size="small"
           rowKey="id"
-          columns={columns}
+          columns={buildColumns(onToggleVerified)}
           dataSource={sorted}
           pagination={false}
           className="panel-table"

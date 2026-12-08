@@ -80,7 +80,7 @@ export async function runAgent(input: string, ctx: ToolContext, image?: string):
   if (!status.configured) {
     return {
       reply:
-        '当前未配置模型 API Key，AI 对话暂不可用。\n请打开右上角「管理后台」，在「模型配置」里填写 API Key 并保存，然后回到这里重新发送。',
+        '当前未配置模型 API Key，AI 对话暂不可用。\n请打开右上角「家长端」，在「模型配置」里填写 API Key 并保存，然后回到这里重新发送。',
       trace: [],
       mode: 'none',
     }
@@ -91,7 +91,7 @@ export async function runAgent(input: string, ctx: ToolContext, image?: string):
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return {
-      reply: `模型调用失败：${reason}\n请检查管理后台中的模型配置（API Key / 接口地址 / 模型名称）后重试。`,
+      reply: `模型调用失败：${reason}\n请检查家长端中的模型配置（API Key / 接口地址 / 模型名称）后重试。`,
       trace: [],
       mode: 'llm',
       tone: 'error',

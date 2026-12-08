@@ -50,7 +50,7 @@ app.use('/api', (_req, res) => {
 const distDir = join(__dirname, '..', 'dist')
 if (existsSync(distDir)) {
   app.use(express.static(distDir))
-  /** 管理后台：/admin 与 /admin.html 都指向 admin 入口 */
+  /** 家长端：/admin 与 /admin.html 都指向 admin 入口 */
   app.get(['/admin', '/admin/'], (_req, res) => {
     res.sendFile(join(distDir, 'admin.html'))
   })

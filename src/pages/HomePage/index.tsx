@@ -137,7 +137,7 @@ export default function HomePage() {
             {modeNote}
           </Tag>
           <Button size="small" href="/admin.html">
-            管理后台
+            家长端
           </Button>
         </div>
       </header>

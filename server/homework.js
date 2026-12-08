@@ -54,7 +54,7 @@ export function booksRouter() {
     res.json({ ok: true, books: bookStore.getAll() })
   })
 
-  /** POST /api/books：新建作业本（仅管理员，家长在管理后台操作） */
+  /** POST /api/books：新建作业本（仅管理员，家长在家长端操作） */
   router.post('/', requireAdmin, (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
     if (!name) {
@@ -226,6 +226,11 @@ export function homeworkRouter() {
         changes.startedAt = undefined
         changes.completedAt = undefined
       }
+    }
+
+    /** 家长核对：verified 为 true 记录核对时间，false 撤销核对 */
+    if (typeof body.verified === 'boolean') {
+      changes.verifiedAt = body.verified ? now : undefined
     }
 
     if (!Object.keys(changes).length) {

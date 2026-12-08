@@ -338,9 +338,17 @@ body {
   margin-bottom: 8px;
 }
 
+/* 未完成作业醒目提示：待办浅红底、进行中琥珀底 */
+.hw-card.hw-card-todo {
+  background: #fef2f2;
+  border-color: #fecaca;
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
 .hw-card.hw-card-doing {
-  border-color: #c7d2fe;
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: #fffbeb;
+  border-color: #fde68a;
+  box-shadow: inset 3px 0 0 #f59e0b;
 }
 
 .hw-card.hw-card-done {

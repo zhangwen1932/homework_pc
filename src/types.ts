@@ -28,6 +28,8 @@ export interface HomeworkItem {
   note?: string
   /** 作业内容图片（压缩后的 dataURL 数组，最多 9 张），点击可放大查看 */
   images?: string[]
+  /** 家长核对时间（毫秒时间戳），undefined 表示未核对 */
+  verifiedAt?: number
   createdAt: number
   updatedAt: number
 }

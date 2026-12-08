@@ -285,6 +285,14 @@ body {
   flex-shrink: 0;
 }
 
+/* 核对列：标签 + 切换按钮同行 */
+.subject-verify-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 @media (max-width: 980px) {
   .admin-grid {
     grid-template-columns: 1fr;

@@ -203,7 +203,7 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
           message="当前未配置模型 API Key，AI 对话暂不可用"
           description={
             <>
-              请打开右上角「管理后台」，在「模型配置」里填写 API Key 并保存，然后回到这里重新发送。
+              请打开右上角「家长端」，在「模型配置」里填写 API Key 并保存，然后回到这里重新发送。
             </>
           }
         />

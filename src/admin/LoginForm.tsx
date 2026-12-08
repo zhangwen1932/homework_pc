@@ -42,7 +42,7 @@ export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <h1>作业小管家 · 管理后台</h1>
+        <h1>作业小管家 · 家长端</h1>
         <p className="login-sub">请登录后继续</p>
         <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={(values) => void submit(values)}>
           <Form.Item label="用户名" name="username" rules={[{ required: true, message: '请输入用户名' }]}>

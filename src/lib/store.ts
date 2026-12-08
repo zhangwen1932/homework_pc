@@ -148,7 +148,7 @@ export const homeworkStore = {
     commitDateCounts(next)
   },
 
-  /** 从后端拉取某本子某天的数据并刷新缓存；所有工具的读写都经过这里，保证界面与管理后台一致 */
+  /** 从后端拉取某本子某天的数据并刷新缓存；所有工具的读写都经过这里，保证界面与家长端一致 */
   async refreshDate(bookId: string, date: string): Promise<HomeworkItem[]> {
     const { items } = await request<{ items: HomeworkItem[] }>(
       `/api/homework?date=${date}&bookId=${encodeURIComponent(bookId)}`,
