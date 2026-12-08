@@ -199,6 +199,26 @@ export function homeworkRouter() {
     /** images 传 null 或空数组表示清空图片 */
     if (body.images !== undefined) changes.images = normalizeImages(body.images)
 
+    /** 状态流转时自动记录开始/完成时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
+    const now = Date.now()
+    if (changes.status && changes.status !== existing.status) {
+      if (changes.status === 'doing') {
+        // 开始（或重新开始）：记录开始时间，清掉上次完成标记
+        changes.startedAt = now
+        changes.completedAt = undefined
+      } else if (changes.status === 'done') {
+        // 完成：记录完成时间；有开始时间且客户端没显式给实际用时 → 自动按差值推算（不足 1 分钟按 1 分钟）
+        changes.completedAt = now
+        if (existing.startedAt && body.actualMinutes === undefined) {
+          changes.actualMinutes = Math.max(1, Math.round((now - existing.startedAt) / 60000))
+        }
+      } else {
+        // 回退到未开始：清空计时，下次开始重新记录
+        changes.startedAt = undefined
+        changes.completedAt = undefined
+      }
+    }
+
     if (!Object.keys(changes).length) {
       res.status(400).json({ ok: false, message: '没有给出要修改的内容' })
       return

@@ -68,6 +68,15 @@ if (!homeworkHasImagesColumn) {
   db.exec('ALTER TABLE homework ADD COLUMN images TEXT')
 }
 
+/** 旧库迁移：homework 表补开始/完成时间列（毫秒时间戳，状态流转时由后端记录） */
+const homeworkColumns = db.prepare('PRAGMA table_info(homework)').all().map((col) => col.name)
+if (!homeworkColumns.includes('started_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN started_at INTEGER')
+}
+if (!homeworkColumns.includes('completed_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN completed_at INTEGER')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -116,6 +125,8 @@ function toItem(row) {
     status: row.status,
     estimatedMinutes: row.estimated_minutes ?? undefined,
     actualMinutes: row.actual_minutes ?? undefined,
+    startedAt: row.started_at ?? undefined,
+    completedAt: row.completed_at ?? undefined,
     note: row.note ?? undefined,
     images,
     createdAt: row.created_at,
@@ -143,6 +154,8 @@ const PATCHABLE = {
   status: 'status',
   estimatedMinutes: 'estimated_minutes',
   actualMinutes: 'actual_minutes',
+  startedAt: 'started_at',
+  completedAt: 'completed_at',
   note: 'note',
   images: 'images',
 }

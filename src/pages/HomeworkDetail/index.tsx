@@ -434,6 +434,16 @@ export default function HomeworkDetailPage({ id }: HomeworkDetailPageProps) {
                   label: '实际用时',
                   children: item.actualMinutes ? humanizeMinutes(item.actualMinutes) : '—',
                 },
+                {
+                  key: 'startedAt',
+                  label: '开始时间',
+                  children: item.startedAt ? dayjs(item.startedAt).format('YYYY-MM-DD HH:mm') : '—',
+                },
+                {
+                  key: 'completedAt',
+                  label: '完成时间',
+                  children: item.completedAt ? dayjs(item.completedAt).format('YYYY-MM-DD HH:mm') : '—',
+                },
                 { key: 'note', label: '备注', children: item.note || '—' },
               ]}
             />

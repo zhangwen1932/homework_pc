@@ -1,7 +1,8 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Input, Popconfirm, Progress, Space, Spin, Statistic, Table, Tag } from 'antd'
+import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Spin, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
 import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
@@ -154,28 +155,38 @@ export default function AdminApp() {
   const [renameValue, setRenameValue] = useState('')
   const [bookBusy, setBookBusy] = useState(false)
 
+  /** 普通用户（家长端）：订阅作业本列表与当前选中，用于切换当前作业本 */
+  const switchableBooks = useBooks()
+  const currentBookId = useCurrentBookId()
+  useEffect(() => {
+    if (me?.role === 'user') void bookStore.refresh()
+  }, [me])
+
   const load = useCallback(async (role: 'admin' | 'user') => {
     try {
-      const [statusRes, configRes] = await Promise.all([
-        fetch(`${API_BASE}/api/llm/status`),
-        fetch(`${API_BASE}/api/llm/config`),
-      ])
-      if (!statusRes.ok || !configRes.ok) throw new Error('接口请求失败')
-      const statusJson = (await statusRes.json()) as LlmStatus
-      const configJson = (await configRes.json()) as LlmConfigView
-      /** 作业数据仅管理员可见；普通用户只展示模型配置 */
+      const statusRes = await fetch(`${API_BASE}/api/llm/status`)
+      if (!statusRes.ok) throw new Error('接口请求失败')
+      setStatus((await statusRes.json()) as LlmStatus)
+      /** 模型配置与作业数据仅管理员可见；普通用户改为维护当前作业本 */
       if (role === 'admin') {
-        const [hwRes, booksRes] = await Promise.all([fetch(`${API_BASE}/api/homework`), fetch(`${API_BASE}/api/books`)])
-        if (!hwRes.ok || !booksRes.ok) throw new Error('接口请求失败')
+        const [configRes, hwRes, booksRes] = await Promise.all([
+          fetch(`${API_BASE}/api/llm/config`),
+          fetch(`${API_BASE}/api/homework`),
+          fetch(`${API_BASE}/api/books`),
+        ])
+        if (!configRes.ok || !hwRes.ok || !booksRes.ok) throw new Error('接口请求失败')
+        const configJson = (await configRes.json()) as LlmConfigView
         const hwJson = (await hwRes.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }
         /** 不带 date 时接口返回按日期分组的对象，这里摊平成列表 */
         const raw = hwJson.data
         setItems(Array.isArray(raw) ? raw : Object.values(raw ?? {}).flat())
         const booksJson = (await booksRes.json()) as { books?: HomeworkBook[] }
         setBooks(booksJson.books ?? [])
+        setConfig(configJson)
+      } else {
+        setItems([])
+        setConfig(null)
       }
-      setStatus(statusJson)
-      setConfig(configJson)
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -411,8 +422,8 @@ export default function AdminApp() {
     <div className="admin">
       <header className="admin-head">
         <div>
-          <h1>作业小管家 · 管理后台</h1>
-          <p>查看作业数据统计与模型配置，数据来自后端 SQLite 数据库</p>
+          <h1>作业小管家 · 家长端</h1>
+          <p>管理员查看作业数据统计与模型配置，普通用户可切换当前作业本</p>
         </div>
         <div className="head-side">
           <Tag color={status?.configured ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
@@ -596,93 +607,110 @@ export default function AdminApp() {
           </>
         )}
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>模型配置</h2>
-            <p className="panel-sub">保存在数据库，修改即时生效{me.role === 'user' ? '（普通用户仅可查看）' : ''}</p>
-          </div>
-          <div className="config-body">
-            <div className="config-current">
-              <p>
-                当前模型：<code>{config?.model || '—'}</code>
-              </p>
-              <p>
-                接口地址：<code>{config?.baseUrl || '—'}</code>
-              </p>
-              <p>
-                API Key：
-                {config?.hasApiKey ? (
-                  <code>{config.apiKeyPreview}</code>
-                ) : (
-                  <span className="text-muted">未配置（本地模拟模式）</span>
-                )}
-              </p>
+        {me.role === 'admin' && (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>模型配置</h2>
+              <p className="panel-sub">保存在数据库，修改即时生效</p>
             </div>
-            {me.role === 'user' && <Alert type="info" showIcon={false} message="普通用户仅可查看模型配置，如需修改请联系管理员。" />}
-            {me.role === 'admin' && (
-              <>
-                <Form layout="vertical">
-                  <Form.Item
-                    label={
-                      <span>
-                        新 API Key
-                        {config?.hasApiKey && <em>（已配置 {config.apiKeyPreview}，留空表示不修改）</em>}
-                      </span>
-                    }
-                  >
-                    <Input.Password
-                      value={apiKey}
-                      placeholder={config?.hasApiKey ? '••••••••' : 'sk-...'}
-                      onChange={(e) => {
-                        setApiKey(e.target.value)
-                        setFormTouched(true)
-                      }}
-                    />
-                  </Form.Item>
-                  <Form.Item label="接口地址 Base URL">
-                    <Input
-                      value={baseUrl}
-                      placeholder="https://api.openai.com/v1"
-                      onChange={(e) => {
-                        setBaseUrl(e.target.value)
-                        setFormTouched(true)
-                      }}
-                    />
-                  </Form.Item>
-                  <Form.Item label="模型名称">
-                    <Input
-                      value={model}
-                      placeholder="gpt-4o-mini"
-                      onChange={(e) => {
-                        setModel(e.target.value)
-                        setFormTouched(true)
-                      }}
-                    />
-                  </Form.Item>
-                  <Space>
-                    <Button type="primary" loading={saving} onClick={() => void saveConfig()}>
-                      保存配置
-                    </Button>
-                    {config?.hasApiKey && (
-                      <Popconfirm
-                        title="清除 API Key"
-                        description="清除后回退到环境变量/默认值配置。"
-                        okText="清除"
-                        cancelText="取消"
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() => void clearApiKey()}
-                      >
-                        <Button danger disabled={saving}>
-                          清除 Key
-                        </Button>
-                      </Popconfirm>
-                    )}
-                  </Space>
-                </Form>
-              </>
-            )}
-          </div>
-        </section>
+            <div className="config-body">
+              <div className="config-current">
+                <p>
+                  当前模型：<code>{config?.model || '—'}</code>
+                </p>
+                <p>
+                  接口地址：<code>{config?.baseUrl || '—'}</code>
+                </p>
+                <p>
+                  API Key：
+                  {config?.hasApiKey ? (
+                    <code>{config.apiKeyPreview}</code>
+                  ) : (
+                    <span className="text-muted">未配置（本地模拟模式）</span>
+                  )}
+                </p>
+              </div>
+              <Form layout="vertical">
+                <Form.Item
+                  label={
+                    <span>
+                      新 API Key
+                      {config?.hasApiKey && <em>（已配置 {config.apiKeyPreview}，留空表示不修改）</em>}
+                    </span>
+                  }
+                >
+                  <Input.Password
+                    value={apiKey}
+                    placeholder={config?.hasApiKey ? '••••••••' : 'sk-...'}
+                    onChange={(e) => {
+                      setApiKey(e.target.value)
+                      setFormTouched(true)
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="接口地址 Base URL">
+                  <Input
+                    value={baseUrl}
+                    placeholder="https://api.openai.com/v1"
+                    onChange={(e) => {
+                      setBaseUrl(e.target.value)
+                      setFormTouched(true)
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="模型名称">
+                  <Input
+                    value={model}
+                    placeholder="gpt-4o-mini"
+                    onChange={(e) => {
+                      setModel(e.target.value)
+                      setFormTouched(true)
+                    }}
+                  />
+                </Form.Item>
+                <Space>
+                  <Button type="primary" loading={saving} onClick={() => void saveConfig()}>
+                    保存配置
+                  </Button>
+                  {config?.hasApiKey && (
+                    <Popconfirm
+                      title="清除 API Key"
+                      description="清除后回退到环境变量/默认值配置。"
+                      okText="清除"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => void clearApiKey()}
+                    >
+                      <Button danger disabled={saving}>
+                        清除 Key
+                      </Button>
+                    </Popconfirm>
+                  )}
+                </Space>
+              </Form>
+            </div>
+          </section>
+        )}
+
+        {me.role === 'user' && (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>切换作业本</h2>
+              <p className="panel-sub">切换后，前台首页将展示该作业本的作业内容</p>
+            </div>
+            <div className="config-body">
+              <Select
+                size="large"
+                style={{ width: '100%' }}
+                placeholder="选择当前作业本"
+                value={currentBookId}
+                onChange={(id) => bookStore.select(id)}
+                options={switchableBooks.map((book) => ({ value: book.id, label: book.name }))}
+              />
+              <Alert type="info" showIcon={false} message="查看与记录作业请前往前台首页。" />
+            </div>
+          </section>
+        )}
       </main>
     </div>
   )

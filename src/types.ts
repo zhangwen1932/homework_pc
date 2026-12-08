@@ -19,8 +19,12 @@ export interface HomeworkItem {
   status: HomeworkStatus
   /** 预计用时（分钟） */
   estimatedMinutes?: number
-  /** 实际用时（分钟） */
+  /** 实际用时（分钟）；状态流转到 done 时由后端按 完成时间-开始时间 自动推算 */
   actualMinutes?: number
+  /** 开始时间（毫秒时间戳），状态流转到 doing 时由后端记录 */
+  startedAt?: number
+  /** 完成时间（毫秒时间戳），状态流转到 done 时由后端记录 */
+  completedAt?: number
   note?: string
   /** 作业内容图片（压缩后的 dataURL 数组，最多 9 张），点击可放大查看 */
   images?: string[]
