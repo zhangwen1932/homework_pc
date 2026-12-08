@@ -30,6 +30,14 @@ export interface HomeworkItem {
   images?: string[]
   /** 家长核对时间（毫秒时间戳），undefined 表示未核对 */
   verifiedAt?: number
+  /** AI 点评评语（详情页「AI 点评」上传照片后由 AI 识别写入） */
+  feedback?: string
+  /** AI 点评给出的优化空间：具体可操作的改进建议 */
+  feedbackSuggestion?: string
+  /** AI 点评时间（毫秒时间戳），undefined 表示未点评 */
+  feedbackAt?: number
+  /** AI 点评时上传的作业照片（dataURL 数组，最多 36 张），点评时随评语一并落库 */
+  reviewImages?: string[]
   createdAt: number
   updatedAt: number
 }

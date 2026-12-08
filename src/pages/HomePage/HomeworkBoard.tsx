@@ -1,5 +1,18 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
-import { Badge, Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tabs, Tag } from 'antd'
+import {
+  Badge,
+  Button,
+  Card,
+  DatePicker,
+  Empty,
+  Image as AntImage,
+  Popconfirm,
+  Progress,
+  Select,
+  Statistic,
+  Tabs,
+  Tag,
+} from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
@@ -281,6 +294,11 @@ export default function HomeworkBoard({
                     ) : null}
                     <div className="card-meta">
                       <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                      {item.feedbackAt ? (
+                        <Tag className="feedback-tag" color="orange" title="查看 AI 评语" onClick={() => navigate(paths.homeworkDetail(item.id))}>
+                          AI 评语
+                        </Tag>
+                      ) : null}
                       {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
                       {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
                       {item.note ? <span className="card-note">{item.note}</span> : null}

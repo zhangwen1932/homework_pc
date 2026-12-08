@@ -31,6 +31,7 @@ import { navigate, paths } from '../../lib/router'
 import { homeworkStore } from '../../lib/store'
 import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../../types'
+import AiReviewPanel from './AiReviewPanel'
 
 interface HomeworkDetailPageProps {
   /** 路由参数：作业 id（#/homework/:id） */
@@ -463,6 +464,13 @@ export default function HomeworkDetailPage({ id }: HomeworkDetailPageProps) {
             )}
           </section>
         </div>
+        <section className="detail-col detail-review">
+          <h3 className="detail-col-title">AI 点评</h3>
+          <p className="detail-review-tip">
+            拍下这份作业的完成情况上传，AI 会识别内容并把评语和优化空间保存到这条作业上。
+          </p>
+          <AiReviewPanel item={item} onUpdated={setItem} />
+        </section>
       </div>
       <EditModal item={item} open={editing} onClose={() => setEditing(false)} onSaved={handleSaved} />
     </div>

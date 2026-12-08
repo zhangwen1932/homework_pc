@@ -25,15 +25,22 @@ function systemPrompt(ctx: ToolContext): string {
     '2. 图中"XX回:"（"XX回"、"XX作业"等同理）代表一个科目的作业区块，其下的每行内容就是该科目的作业条目，例如"科回"下的内容是科学作业、"数回"下是数学作业、"语回"下是语文作业、"英回"下是英语作业、"社回"下是社会作业。',
     '3. 识别时把每行作业整理成一条简短清晰的作业内容（保留页码/题号等关键信息），一个科目有多行就逐条新增；字迹潦草看不清的内容用"（看不清）"标注并如实说明。',
     '4. 图片里出现"今天交/后天交"等信息时，在 note 里注明；无法辨认归属科目的内容不要编造。',
+    '',
+    '作业点评规则（家长上传孩子写完的作业照片要求点评时）：',
+    '1. 先调用 list_homework 拿到当天作业清单，再仔细读图，把照片内容与清单里的作业逐项匹配（按学科、题目内容判断）。',
+    '2. 一张照片可能包含一科或多科作业；无法对应清单中任何一项时如实说明，不要硬匹配、不要编造。',
+    '3. 对每个匹配到的作业，从正确性、书写规范、卷面整洁、完成度等角度评价，然后调用 review_homework 写入：comment 为 2~3 句评语（先肯定亮点再指出问题），suggestion 为 1~2 条具体可操作的改进建议。',
+    '4. 点评完成后，用简短自然的中文汇总：识别到了哪些作业、主要问题与最重要的改进建议；不要输出 JSON 或工具名。',
   ].join('\n')
 }
 
-async function runLlmAgent(input: string, ctx: ToolContext, image?: string): Promise<AgentRunResult> {
-  /** 有图片时用多模态内容段（文字 + 图片 URL），其余保持纯文本 */
-  const userContent: string | LlmContentPart[] = image
+async function runLlmAgent(input: string, ctx: ToolContext, images?: string | string[]): Promise<AgentRunResult> {
+  /** 有图片时用多模态内容段（文字 + 图片 URL 列表，支持多张照片），其余保持纯文本 */
+  const imageList = Array.isArray(images) ? images : images ? [images] : []
+  const userContent: string | LlmContentPart[] = imageList.length
     ? [
         { type: 'text', text: input },
-        { type: 'image_url', image_url: { url: image } },
+        ...imageList.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
       ]
     : input
   const messages: LlmMessage[] = [
@@ -74,7 +81,7 @@ async function runLlmAgent(input: string, ctx: ToolContext, image?: string): Pro
 }
 
 /** 必须配置 API Key 才能使用 AI Agent；未配置或调用失败时直接给出提示，不再降级本地模拟 */
-export async function runAgent(input: string, ctx: ToolContext, image?: string): Promise<AgentRunResult> {
+export async function runAgent(input: string, ctx: ToolContext, images?: string | string[]): Promise<AgentRunResult> {
   const status = await getLlmStatus()
 
   if (!status.configured) {
@@ -87,7 +94,7 @@ export async function runAgent(input: string, ctx: ToolContext, image?: string):
   }
 
   try {
-    return await runLlmAgent(input, ctx, image)
+    return await runLlmAgent(input, ctx, images)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return {

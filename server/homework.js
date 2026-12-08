@@ -14,10 +14,10 @@ function finiteMinutes(value) {
   return Number.isFinite(num) && num > 0 ? Math.round(num) : undefined
 }
 
-/** 作业图片：仅保留字符串项，最多 9 张；空列表返回 undefined（清空） */
-function normalizeImages(input) {
+/** 作业图片：仅保留字符串项；max 为上限（作业图片 9 张、点评照片 36 张）；空列表返回 undefined（清空） */
+function normalizeImages(input, max = 9) {
   if (!Array.isArray(input)) return undefined
-  const list = input.filter((s) => typeof s === 'string' && s).slice(0, 9)
+  const list = input.filter((s) => typeof s === 'string' && s).slice(0, max)
   return list.length ? list : undefined
 }
 
@@ -221,6 +221,8 @@ export function homeworkRouter() {
     if (typeof body.date === 'string' && DATE_RE.test(body.date)) changes.date = body.date
     /** images 传 null 或空数组表示清空图片 */
     if (body.images !== undefined) changes.images = normalizeImages(body.images)
+    /** reviewImages（AI 点评照片）传 null 或空数组表示清空，上限 36 张 */
+    if (body.reviewImages !== undefined) changes.reviewImages = normalizeImages(body.reviewImages, 36)
 
     /** 状态流转时自动记录开始/完成时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
     const now = Date.now()
@@ -245,6 +247,15 @@ export function homeworkRouter() {
     /** 家长核对：verified 为 true 记录核对时间，false 撤销核对 */
     if (typeof body.verified === 'boolean') {
       changes.verifiedAt = body.verified ? now : undefined
+    }
+
+    /** AI 点评：评语 / 优化空间；写入时自动记录点评时间，传空字符串清空 */
+    const feedback = typeof body.feedback === 'string' ? body.feedback.trim() : undefined
+    const feedbackSuggestion = typeof body.feedbackSuggestion === 'string' ? body.feedbackSuggestion.trim() : undefined
+    if (feedback !== undefined) changes.feedback = feedback || undefined
+    if (feedbackSuggestion !== undefined) changes.feedbackSuggestion = feedbackSuggestion || undefined
+    if ((feedback !== undefined || feedbackSuggestion !== undefined) && (feedback || feedbackSuggestion)) {
+      changes.feedbackAt = now
     }
 
     if (!Object.keys(changes).length) {

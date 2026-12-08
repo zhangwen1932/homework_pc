@@ -685,3 +685,126 @@ body {
     min-height: 0;
   }
 }
+
+/* ---------- 当天作业情况（AI 点评） ---------- */
+
+/* 卡片上的「AI 评语」标签，点击查看评语详情 */
+.feedback-tag {
+  cursor: pointer;
+}
+
+/* 详情页 AI 点评区块：与上方两列同宽居中 */
+.detail-review {
+  max-width: 1140px;
+  margin: 16px auto 0;
+}
+
+.detail-review-tip {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* AI 点评面板：选照片 + 开始点评按钮排 */
+.review-pick {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* AI 点评面板：已选照片缩略图预览 */
+.review-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.review-thumb {
+  position: relative;
+}
+
+.review-thumb-remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+}
+
+/* AI 点评面板：点评进行中提示 */
+.review-running {
+  margin-bottom: 12px;
+}
+
+/* AI 点评面板：点评结果块 */
+.review-result {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.review-result-text {
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.review-trace {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* AI 点评面板：已有评语回显区间距 */
+.ai-review-existing {
+  margin-top: 4px;
+}
+
+/* 已保存的点评照片（落库即展示，即使点评尚未完成） */
+.ai-review-saved {
+  margin-top: 12px;
+}
+.ai-review-saved .review-previews {
+  margin-bottom: 0;
+}
+
+/* 评语 / 优化建议块（详情页面板共用） */
+.feedback-block {
+  margin-top: 8px;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.feedback-block.is-suggestion {
+  border-color: #bae6fd;
+}
+
+.feedback-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.feedback-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ea580c;
+  margin-bottom: 4px;
+}
+
+.feedback-block.is-suggestion .feedback-label {
+  color: #0284c7;
+}
+
+.feedback-time {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}

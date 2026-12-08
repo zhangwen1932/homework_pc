@@ -231,6 +231,30 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       return makeTrace(name, { ...args, date }, true, `已删除 ${names}`, { date, deleted: targets.length })
     }
 
+    case 'review_homework': {
+      const comment = typeof args.comment === 'string' ? args.comment.trim() : ''
+      const suggestion = typeof args.suggestion === 'string' ? args.suggestion.trim() : ''
+      if (!comment) {
+        return makeTrace(name, args, false, '点评失败：评语（comment）不能为空')
+      }
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
+      const targets = matchItems(items, args)
+      if (!targets.length) {
+        return makeTrace(name, { ...args, date }, false, `${date} 没有找到匹配的作业，可以先用 list_homework 看一下`)
+      }
+      for (const item of targets) {
+        await homeworkStore.patch(item.id, {
+          feedback: comment,
+          ...(suggestion ? { feedbackSuggestion: suggestion } : {}),
+        })
+      }
+      const names = targets.map((item) => `${item.subject}·${item.title}`).join('、')
+      return makeTrace(name, { ...args, date }, true, `已为 ${names} 写入 AI 评语${suggestion ? '和优化建议' : ''}`, {
+        date,
+        reviewed: targets.map((item) => ({ id: item.id, subject: item.subject, title: item.title })),
+      })
+    }
+
     case 'get_daily_summary': {
       await homeworkStore.refreshDate(ctx.bookId, date)
       const summary = buildDailySummary(ctx.bookId, date)
@@ -319,6 +343,26 @@ export const toolSchemas: ToolSchema[] = [
           title: { type: 'string', description: '作业内容关键词' },
           date: { type: 'string', description: '日期，格式 YYYY-MM-DD' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'review_homework',
+      description:
+        '把 AI 对某项作业的点评写入记录：评语与优化建议。家长上传作业照片要求点评时，对每个匹配到的作业调用一次。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '作业 id，最精确的定位方式' },
+          subject: { type: 'string', description: '学科，例如 数学' },
+          title: { type: 'string', description: '作业内容关键词，用于缩小匹配范围' },
+          comment: { type: 'string', description: 'AI 评语，2~3 句，先肯定亮点再指出问题' },
+          suggestion: { type: 'string', description: '优化空间：1~2 条具体可操作的改进建议' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+        },
+        required: ['comment'],
       },
     },
   },

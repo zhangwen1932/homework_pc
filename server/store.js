@@ -82,6 +82,22 @@ if (!homeworkColumns.includes('verified_at')) {
   db.exec('ALTER TABLE homework ADD COLUMN verified_at INTEGER')
 }
 
+/** 旧库迁移：homework 表补 AI 点评列（评语 / 优化空间 / 点评时间，看板「当天作业情况」上传照片后由 AI 写入） */
+if (!homeworkColumns.includes('feedback')) {
+  db.exec('ALTER TABLE homework ADD COLUMN feedback TEXT')
+}
+if (!homeworkColumns.includes('feedback_suggestion')) {
+  db.exec('ALTER TABLE homework ADD COLUMN feedback_suggestion TEXT')
+}
+if (!homeworkColumns.includes('feedback_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN feedback_at INTEGER')
+}
+
+/** 旧库迁移：homework 表补点评照片列（AI 点评时上传的作业照片 JSON 数组，最多 36 张） */
+if (!homeworkColumns.includes('review_images')) {
+  db.exec('ALTER TABLE homework ADD COLUMN review_images TEXT')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -110,17 +126,18 @@ function serializeImages(images) {
 }
 
 /** 行 → 前端 HomeworkItem 形状（snake_case → camelCase，空值转 undefined） */
+function parseImageColumn(raw) {
+  if (!raw) return undefined
+  try {
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) && arr.length ? arr : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function toItem(row) {
   if (!row) return undefined
-  let images
-  if (row.images) {
-    try {
-      const arr = JSON.parse(row.images)
-      images = Array.isArray(arr) && arr.length ? arr : undefined
-    } catch {
-      images = undefined
-    }
-  }
   return {
     id: row.id,
     bookId: row.book_id ?? undefined,
@@ -133,8 +150,12 @@ function toItem(row) {
     startedAt: row.started_at ?? undefined,
     completedAt: row.completed_at ?? undefined,
     note: row.note ?? undefined,
-    images,
+    images: parseImageColumn(row.images),
     verifiedAt: row.verified_at ?? undefined,
+    reviewImages: parseImageColumn(row.review_images),
+    feedback: row.feedback ?? undefined,
+    feedbackSuggestion: row.feedback_suggestion ?? undefined,
+    feedbackAt: row.feedback_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -165,7 +186,11 @@ const PATCHABLE = {
   completedAt: 'completed_at',
   note: 'note',
   images: 'images',
+  reviewImages: 'review_images',
   verifiedAt: 'verified_at',
+  feedback: 'feedback',
+  feedbackSuggestion: 'feedback_suggestion',
+  feedbackAt: 'feedback_at',
 }
 
 export const homeworkStore = {
@@ -235,8 +260,8 @@ export const homeworkStore = {
       // key 存在即生效（值可为 undefined，表示清空该字段）
       if (!(key in changes)) continue
       sets.push(`${column} = ?`)
-      // images 以 JSON 数组字符串落库，传空数组/undefined 即清空
-      values.push(key === 'images' ? serializeImages(changes[key]) : changes[key] ?? null)
+      // images/reviewImages 以 JSON 数组字符串落库，传空数组/undefined 即清空
+      values.push(key === 'images' || key === 'reviewImages' ? serializeImages(changes[key]) : changes[key] ?? null)
     }
     if (!sets.length) return homeworkStore.findById(id)
     sets.push('updated_at = ?')

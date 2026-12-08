@@ -56,6 +56,24 @@ function buildColumns(onToggleVerified: (item: HomeworkItem) => void): TableProp
             </Image.PreviewGroup>
           </div>
         ) : null}
+        {item.reviewImages?.length ? (
+          <div className="subject-item-review">
+            <div className="subject-item-review-label">AI 点评照片</div>
+            <div className="subject-item-images">
+              <Image.PreviewGroup items={item.reviewImages}>
+                {item.reviewImages.map((src, idx) => (
+                  <Image key={idx} src={src} width={36} height={36} style={{ objectFit: 'cover', borderRadius: 6 }} />
+                ))}
+              </Image.PreviewGroup>
+            </div>
+            {item.feedback && <div className="subject-item-review-text">{item.feedback}</div>}
+          </div>
+        ) : item.feedback ? (
+          <div className="subject-item-review">
+            <div className="subject-item-review-label">AI 评语</div>
+            <div className="subject-item-review-text">{item.feedback}</div>
+          </div>
+        ) : null}
       </div>
     ),
   },
