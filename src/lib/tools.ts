@@ -17,6 +17,13 @@ export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   done: '已完成',
 }
 
+/** 状态 → antd Tag 颜色（看板与详情页共用） */
+export const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
+  todo: 'default',
+  doing: 'processing',
+  done: 'success',
+}
+
 const STATUS_ALIASES: Record<string, HomeworkStatus> = {
   todo: 'todo',
   pending: 'todo',

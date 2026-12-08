@@ -403,9 +403,140 @@ body {
 
 .edit-pdf-preview iframe {
   width: 100%;
-  height: 320px;
+  height: 480px;
   border: 1px solid #f0f0f0;
   border-radius: 8px;
+}
+
+/* 作业详情页（路由页面，独占视口） */
+.detail-page {
+  min-height: 100vh;
+  background: #f6f7fb;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-page-center {
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  background: linear-gradient(120deg, #eef2ff 0%, #faf5ff 55%, #fff7ed 100%);
+  border-bottom: 1px solid #e8eaf6;
+}
+
+.detail-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.detail-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #8a8f9c;
+}
+
+.detail-body {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 16px 48px;
+}
+
+/* 详情页两列布局：左基本信息（Descriptions）、右图片/PDF */
+.detail-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  gap: 16px;
+  align-items: start;
+  max-width: 1140px;
+  margin: 0 auto;
+}
+
+@media (max-width: 900px) {
+  .detail-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.detail-col {
+  background: #fff;
+  border: 1px solid #eef0f4;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  min-width: 0;
+}
+
+.detail-col-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.detail-col-title-extra {
+  font-size: 12px;
+  font-weight: 400;
+  color: #999;
+}
+
+.detail-col .ant-descriptions-item-label {
+  width: 96px;
+}
+
+/* 详情页右栏：图片网格 + PDF 操作 */
+.detail-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.detail-images .ant-image img {
+  border-radius: 10px;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.15s ease;
+}
+
+.detail-images .ant-image img:hover {
+  transform: translateY(-2px);
+}
+
+.detail-media-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.edit-pdf-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .edit-image-item {

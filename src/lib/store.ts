@@ -117,6 +117,22 @@ export const homeworkStore = {
     return db[cacheKey(bookId, date)] ?? EMPTY
   },
 
+  /** 按作业 id 在已加载的日期缓存里查找（详情页路由直达时优先用缓存） */
+  getById(id: string): HomeworkItem | null {
+    for (const items of Object.values(db)) {
+      const found = items.find((item) => item.id === id)
+      if (found) return found
+    }
+    return null
+  },
+
+  /** 按作业 id 从后端拉取单条（详情页直达/刷新时缓存为空用），并刷新其归属日期的缓存 */
+  async refreshById(id: string): Promise<HomeworkItem> {
+    const { item } = await request<{ item: HomeworkItem }>(`/api/homework/${id}`)
+    await homeworkStore.refreshDate(item.bookId ?? '', item.date)
+    return item
+  },
+
   /** 读「哪些日期有数据」缓存（同步），需要最新数据时先调用 refreshDateCounts */
   getDateCounts(): Record<string, number> {
     return dateCounts

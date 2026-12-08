@@ -1,8 +1,8 @@
 import { CloseOutlined, PictureOutlined, SendOutlined } from '@ant-design/icons'
 import { Alert, Button, Collapse, Image as AntImage, Input, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { compressImage } from '../lib/image'
-import type { ChatMessage, ToolTraceItem } from '../types'
+import { compressImage } from '../../lib/image'
+import type { ChatMessage, ToolTraceItem } from '../../types'
 
 interface ChatPanelProps {
   messages: ChatMessage[]

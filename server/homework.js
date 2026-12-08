@@ -136,6 +136,16 @@ export function homeworkRouter() {
     res.json({ ok: true, summary: toDailySummary(date, book.id) })
   })
 
+  /** GET /api/homework/:id：按 id 查单条作业（详情页直达/刷新用） */
+  router.get('/:id', (req, res) => {
+    const item = homeworkStore.findById(req.params.id)
+    if (!item) {
+      res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的作业` })
+      return
+    }
+    res.json({ ok: true, item })
+  })
+
   /** POST /api/homework：在某本作业本里新增一项作业 */
   router.post('/', (req, res) => {
     const body = req.body ?? {}

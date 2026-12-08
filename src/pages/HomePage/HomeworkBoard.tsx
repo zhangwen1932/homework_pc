@@ -1,12 +1,12 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import { Button, Card, DatePicker, Empty, Image as AntImage, Popconfirm, Progress, Select, Statistic, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { useState, type CSSProperties, type ReactNode } from 'react'
-import { humanizeMinutes, todayKey } from '../lib/date'
-import { bookStore, homeworkStore, useBooks, useCurrentBookId, useHomeworkDates } from '../lib/store'
-import { STATUS_LABELS } from '../lib/tools'
-import type { HomeworkItem, HomeworkStatus } from '../types'
-import HomeworkEditModal from './HomeworkEditModal'
+import { type CSSProperties, type ReactNode } from 'react'
+import { humanizeMinutes, todayKey } from '../../lib/date'
+import { navigate, paths } from '../../lib/router'
+import { bookStore, homeworkStore, useBooks, useCurrentBookId, useHomeworkDates } from '../../lib/store'
+import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
+import type { HomeworkItem } from '../../types'
 
 interface HomeworkBoardProps {
   dateKey: string
@@ -16,13 +16,6 @@ interface HomeworkBoardProps {
   onAction: (name: string, args: Record<string, unknown>) => void
   /** 清空当前选中的作业本 */
   onClear: () => void
-}
-
-/** 状态 → antd Tag 颜色 */
-const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
-  todo: 'default',
-  doing: 'processing',
-  done: 'success',
 }
 
 function subjectHue(subject: string): number {
@@ -60,9 +53,6 @@ export default function HomeworkBoard({
   const currentBookId = useCurrentBookId()
   const currentBook = books.find((book) => book.id === currentBookId)
 
-  /** 编辑弹窗：当前编辑的作业（null 表示关闭） */
-  const [editing, setEditing] = useState<HomeworkItem | null>(null)
-
   /** 卡片底部操作按钮：状态流转 + 编辑 + 删除 */
   const renderActions = (item: HomeworkItem): ReactNode[] => [
     ...(item.status === 'todo'
@@ -91,8 +81,8 @@ export default function HomeworkBoard({
           </Button>,
         ]
       : []),
-    <Button key="edit" size="small" icon={<EditOutlined />} onClick={() => setEditing(item)}>
-      编辑
+    <Button key="edit" size="small" icon={<EditOutlined />} onClick={() => navigate(paths.homeworkDetail(item.id))}>
+      详情
     </Button>,
     <Popconfirm
       key="delete"
@@ -247,8 +237,6 @@ export default function HomeworkBoard({
           </Button>
         </Popconfirm>
       </footer>
-
-      <HomeworkEditModal item={editing} onClose={() => setEditing(null)} />
     </section>
   )
 }
