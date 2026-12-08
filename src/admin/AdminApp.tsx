@@ -386,7 +386,7 @@ export default function AdminApp() {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.message || '删除失败')
-        message.success(`已删除作业本「${book.name}」及其全部作业`)
+        message.success(`已删除作业本「${book.name}」及其全部作业与错题`)
         await load(me?.role ?? 'user')
       } catch (err) {
         message.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)

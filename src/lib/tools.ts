@@ -1,6 +1,6 @@
 import type { HomeworkItem, HomeworkStatus, ToolTraceItem } from '../types'
 import { humanizeMinutes } from './date'
-import { homeworkStore, uid } from './store'
+import { homeworkStore, mistakeStore, request, uid } from './store'
 
 export interface ToolContext {
   /** UI 当前查看的日期，作为未显式指定日期时的默认值 */
@@ -264,6 +264,50 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       return makeTrace(name, { date }, true, text, summary)
     }
 
+    case 'save_mistakes': {
+      const subject = normalizeSubject(args.subject)
+      if (!subject) {
+        return makeTrace(name, args, false, '积累错题失败：subject（学科）不能为空')
+      }
+      /** 只保留合法项：type 缺省按易错题处理，content 为空则丢弃；单次最多 20 条 */
+      const parsed = (Array.isArray(args.items) ? args.items : [])
+        .map((raw) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}))
+        .map((raw) => ({
+          type: raw.type === 'word' ? 'word' : 'problem',
+          content: typeof raw.content === 'string' ? raw.content.trim() : '',
+          note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined,
+        }))
+        .filter((item) => item.content)
+        .slice(0, 20)
+      if (!parsed.length) {
+        return makeTrace(name, args, false, '积累错题失败：items 需为非空数组，每项需含 type（word/problem）和 content')
+      }
+      const res = await request<{ added: number; skipped: number }>('/api/mistakes', {
+        method: 'POST',
+        body: JSON.stringify({
+          bookId: ctx.bookId,
+          date,
+          subject,
+          sourceHomeworkId: typeof args.id === 'string' && args.id.trim() ? args.id.trim() : undefined,
+          items: parsed.map((item) => ({ ...item, subject })),
+        }),
+      })
+      void mistakeStore.refresh(ctx.bookId)
+      const wordCount = parsed.filter((item) => item.type === 'word').length
+      const problemCount = parsed.length - wordCount
+      const typeText = [
+        wordCount ? `${wordCount} 个易错词` : '',
+        problemCount ? `${problemCount} 道易错题` : '',
+      ]
+        .filter(Boolean)
+        .join('、')
+      const dupText = res.skipped ? `（${res.skipped} 条此前已积累过，自动跳过）` : ''
+      return makeTrace(name, { ...args, date }, true, `已为「${subject}」积累 ${typeText}${dupText}`, {
+        added: res.added,
+        skipped: res.skipped,
+      })
+    }
+
     default:
       return makeTrace(name, args, false, `未知工具：${name}`)
   }
@@ -363,6 +407,36 @@ export const toolSchemas: ToolSchema[] = [
           date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
         },
         required: ['comment'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'save_mistakes',
+      description:
+        '点评作业时把识别到的错题积累进错题本（按作业本归属，内容重复会自动去重）。学科规则：语文积累易错词和易错题、英语积累易错词和易错题、数学只积累易错题。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '来源作业 id，把错题归属到这条作业' },
+          subject: { type: 'string', description: '学科，例如 语文、数学、英语' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+          items: {
+            type: 'array',
+            description: '错题/易错词列表，一次最多 20 条',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string', enum: ['word', 'problem'], description: 'word=易错词，problem=易错题' },
+                content: { type: 'string', description: '易错词或易错题内容，简短准确（如写错的字词、错题的题干）' },
+                note: { type: 'string', description: '补充说明：错在哪里、正确写法或答案' },
+              },
+              required: ['type', 'content'],
+            },
+          },
+        },
+        required: ['subject', 'items'],
       },
     },
   },

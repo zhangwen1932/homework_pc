@@ -129,7 +129,7 @@ export default function HomePage() {
     <div className="app">
       <header className="app-head">
         <div>
-          <h1>作业小管家 · AI Agent Demo</h1>
+          <h1>作业小管家</h1>
           <p>自然语言记作业：模型负责理解，工具负责读写数据，Agent 负责把两者串起来</p>
         </div>
         <div className="head-side">

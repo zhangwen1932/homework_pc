@@ -42,6 +42,27 @@ export interface HomeworkItem {
   updatedAt: number
 }
 
+/** 错题类型：word=易错词（语文/英语） problem=易错题（数学等） */
+export type MistakeType = 'word' | 'problem'
+
+/** 错题本条目：AI 点评作业时按学科规则积累，按作业本归属 */
+export interface MistakeItem {
+  id: string
+  /** 归属的作业本 id */
+  bookId: string
+  subject: string
+  type: MistakeType
+  /** 易错词 / 易错题内容 */
+  content: string
+  /** 补充说明（错因、正确写法等） */
+  note?: string
+  /** 来源作业 id（详情页 AI 点评区回显用） */
+  sourceHomeworkId?: string
+  /** 来源作业日期，格式 YYYY-MM-DD */
+  sourceDate?: string
+  createdAt: number
+}
+
 /** 一次工具调用的记录，用于在对话里展示 Agent 的执行过程 */
 export interface ToolTraceItem {
   id: string

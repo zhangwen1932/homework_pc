@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react'
-import type { HomeworkBook, HomeworkItem } from '../types'
+import type { HomeworkBook, HomeworkItem, MistakeItem } from '../types'
 
 type HomeworkDB = Record<string, HomeworkItem[]>
 
 const EMPTY: HomeworkItem[] = []
 const NO_BOOKS: HomeworkBook[] = []
+const NO_MISTAKES: MistakeItem[] = []
 const listeners = new Set<() => void>()
 
 let nextId = 0
@@ -223,6 +224,55 @@ export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'createdAt' | 'updated
   bookId: string
 }
 
+/** 错题本缓存（数据源 /api/mistakes），按本子缓存 */
+let mistakesByBook: Record<string, MistakeItem[]> = {}
+
+function commitMistakes(bookId: string, items: MistakeItem[]) {
+  mistakesByBook = { ...mistakesByBook, [bookId]: items }
+  listeners.forEach((listener) => listener())
+}
+
+/** 错题本（按作业本归属）的读写 */
+export const mistakeStore = {
+  subscribe,
+
+  /** 读某本子的错题缓存（同步），需要最新数据先调用 refresh */
+  getByBook(bookId: string): MistakeItem[] {
+    return mistakesByBook[bookId] ?? NO_MISTAKES
+  },
+
+  /** 从后端拉取某本子的错题列表并刷新缓存 */
+  async refresh(bookId: string): Promise<MistakeItem[]> {
+    const { items } = await request<{ items: MistakeItem[] }>(
+      `/api/mistakes?bookId=${encodeURIComponent(bookId)}`,
+    )
+    commitMistakes(bookId, items)
+    return items
+  },
+
+  /** 拉取某条作业积累的错题（详情页 AI 点评区回显，不进本子级缓存） */
+  async getByHomework(homeworkId: string): Promise<MistakeItem[]> {
+    const { items } = await request<{ items: MistakeItem[] }>(`/api/mistakes/by-homework/${homeworkId}`)
+    return items
+  },
+
+  /** 删除单条错题后刷新本子缓存 */
+  async remove(id: string, bookId: string): Promise<void> {
+    await request(`/api/mistakes/${id}`, { method: 'DELETE' })
+    await mistakeStore.refresh(bookId)
+  },
+
+  /** 清空某本作业本的错题本 */
+  async clearBook(bookId: string): Promise<number> {
+    const { removed } = await request<{ removed: number }>(
+      `/api/mistakes?bookId=${encodeURIComponent(bookId)}`,
+      { method: 'DELETE' },
+    )
+    commitMistakes(bookId, [])
+    return removed
+  },
+}
+
 /** 订阅作业本列表 */
 export function useBooks(): HomeworkBook[] {
   return useSyncExternalStore(subscribe, () => bookStore.getAll())
@@ -246,4 +296,9 @@ export function useHomeworkDates(): Record<string, number> {
 /** 订阅作业数据版本号：任何写操作/缓存刷新都会变化，用于全本范围的派生数据重新计算 */
 export function useHomeworkVersion(): number {
   return useSyncExternalStore(subscribe, () => version)
+}
+
+/** 订阅某本子的错题列表 */
+export function useMistakes(bookId: string): MistakeItem[] {
+  return useSyncExternalStore(subscribe, () => mistakeStore.getByBook(bookId))
 }

@@ -771,6 +771,49 @@ body {
   margin-bottom: 0;
 }
 
+/* 详情页：这份作业积累的错题/易错词 */
+.ai-review-mistakes {
+  margin-top: 12px;
+}
+.mistake-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mistake-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.mistake-tag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.mistake-tag.is-word {
+  color: #b45309;
+  background: #fef3c7;
+}
+.mistake-tag.is-problem {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+.mistake-content {
+  font-weight: 600;
+  color: #1f2937;
+}
+.mistake-note {
+  color: var(--muted);
+}
+
 /* 评语 / 优化建议块（详情页面板共用） */
 .feedback-block {
   margin-top: 8px;

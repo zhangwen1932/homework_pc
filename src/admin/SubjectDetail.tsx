@@ -3,7 +3,9 @@ import { Button, Image, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useMemo } from 'react'
 import { humanizeMinutes } from '../lib/date'
+import { useCurrentBookId } from '../lib/store'
 import type { HomeworkItem, HomeworkStatus } from '../types'
+import MistakePanel from './MistakePanel'
 
 const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
   todo: 'default',
@@ -117,8 +119,9 @@ function buildColumns(onToggleVerified: (item: HomeworkItem) => void): TableProp
   ]
 }
 
-/** 家长端学科详情页：展示某本作业本某个学科的全部作业内容、完成情况与用时 */
+/** 家长端学科详情页：展示某本作业本某个学科的全部作业内容、完成情况、用时与错题本 */
 export default function SubjectDetail({ subject, bookName, items, onToggleVerified, onBack }: SubjectDetailProps) {
+  const currentBookId = useCurrentBookId()
   const sorted = useMemo(
     () => [...items].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
     [items],
@@ -192,6 +195,9 @@ export default function SubjectDetail({ subject, bookName, items, onToggleVerifi
           className="panel-table"
         />
       </section>
+
+      {/* 该学科的错题本：AI 点评作业照片时积累的易错词/易错题 */}
+      {currentBookId && <MistakePanel bookId={currentBookId} subject={subject} />}
     </div>
   )
 }

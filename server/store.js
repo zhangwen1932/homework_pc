@@ -48,6 +48,19 @@ db.exec(`
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  -- 错题本：AI 点评作业时按学科积累易错词（word）/ 易错题（problem），按作业本归属
+  CREATE TABLE IF NOT EXISTS mistake (
+    id TEXT PRIMARY KEY,
+    book_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    type TEXT NOT NULL,
+    content TEXT NOT NULL,
+    note TEXT,
+    source_homework_id TEXT,
+    source_date TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mistake_book ON mistake (book_id);
 `)
 
 /** 旧库迁移：homework 表补 book_id 列（一本作业本对应一个孩子） */
@@ -314,12 +327,91 @@ export const bookStore = {
     return bookStore.findById(id)
   },
 
-  /** 删除作业本并连带清掉其中的所有作业 */
+  /** 删除作业本并连带清掉其中的所有作业和错题 */
   remove(id) {
     const existing = bookStore.findById(id)
     if (!existing) return undefined
     deleteByBookStmt.run(id)
+    mistakeDeleteByBookStmt.run(id)
     db.prepare('DELETE FROM book WHERE id = ?').run(id)
     return existing
+  },
+}
+
+/** 行 → 前端 MistakeItem 形状（snake_case → camelCase，空值转 undefined） */
+function toMistake(row) {
+  if (!row) return undefined
+  return {
+    id: row.id,
+    bookId: row.book_id,
+    subject: row.subject,
+    type: row.type,
+    content: row.content,
+    note: row.note ?? undefined,
+    sourceHomeworkId: row.source_homework_id ?? undefined,
+    sourceDate: row.source_date ?? undefined,
+    createdAt: row.created_at,
+  }
+}
+
+const mistakeByBookStmt = db.prepare(
+  'SELECT * FROM mistake WHERE book_id = ? ORDER BY created_at DESC, rowid DESC',
+)
+const mistakeByHomeworkStmt = db.prepare(
+  'SELECT * FROM mistake WHERE source_homework_id = ? ORDER BY rowid',
+)
+const mistakeInsertStmt = db.prepare(
+  `INSERT INTO mistake (id, book_id, subject, type, content, note, source_homework_id, source_date, created_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+)
+const mistakeDeleteStmt = db.prepare('DELETE FROM mistake WHERE id = ?')
+const mistakeDeleteByBookStmt = db.prepare('DELETE FROM mistake WHERE book_id = ?')
+
+export const mistakeStore = {
+  /** 某本作业本的错题/易错词，新的在前 */
+  getByBook(bookId) {
+    return mistakeByBookStmt.all(bookId).map(toMistake)
+  },
+
+  /** 某条作业积累的错题/易错词（详情页 AI 点评区回显用） */
+  getByHomework(homeworkId) {
+    return mistakeByHomeworkStmt.all(homeworkId).map(toMistake)
+  },
+
+  /** 批量积累：同本子内 type+content 完全相同的自动去重跳过，返回 { added, skipped } */
+  insertMany(items) {
+    const dupStmt = db.prepare('SELECT id FROM mistake WHERE book_id = ? AND type = ? AND content = ?')
+    let added = 0
+    let skipped = 0
+    for (const item of items) {
+      if (dupStmt.get(item.bookId, item.type, item.content)) {
+        skipped += 1
+        continue
+      }
+      mistakeInsertStmt.run(
+        item.id,
+        item.bookId,
+        item.subject,
+        item.type,
+        item.content,
+        item.note ?? null,
+        item.sourceHomeworkId ?? null,
+        item.sourceDate ?? null,
+        item.createdAt,
+      )
+      added += 1
+    }
+    return { added, skipped }
+  },
+
+  remove(id) {
+    const existing = mistakeDeleteStmt.run(id)
+    return Number(existing.changes) ? true : undefined
+  },
+
+  /** 清空某本作业本的所有错题，返回删除条数 */
+  clearByBook(bookId) {
+    const info = mistakeDeleteByBookStmt.run(bookId)
+    return Number(info.changes)
   },
 }
