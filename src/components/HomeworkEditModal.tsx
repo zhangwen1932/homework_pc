@@ -1,4 +1,4 @@
-import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
+import { CloseOutlined, DownloadOutlined, FilePdfOutlined, PlusOutlined } from '@ant-design/icons'
 import { App as AntdApp, Button, DatePicker, Form, Image as AntImage, Input, InputNumber, Modal, Select, Upload } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useRef, useState } from 'react'
@@ -39,13 +39,29 @@ interface HomeworkFormValues {
 function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value?: string[]) => void }) {
   const { message } = AntdApp.useApp()
   const [uploading, setUploading] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  /** 已生成的 PDF 预览地址（blob:），生成后嵌在页面里，点下载按钮才落盘 */
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null)
+  const [pdfName, setPdfName] = useState('作业图片.pdf')
   /** value 的镜像：多张并发压缩时避免用旧的闭包列表互相覆盖丢图 */
   const listRef = useRef(value)
   useEffect(() => {
     listRef.current = value
   }, [value])
+  /** PDF 预览地址变化或组件卸载时释放旧的 blob，避免内存泄漏 */
+  useEffect(
+    () => () => {
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl)
+    },
+    [pdfUrl],
+  )
 
   const images = value ?? []
+
+  /** 图片增删后旧 PDF 已过期，清掉预览 */
+  const clearPdf = () => {
+    setPdfUrl(null)
+  }
 
   const addImage = async (file: File) => {
     setUploading(true)
@@ -54,6 +70,7 @@ function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value
       const next = [...(listRef.current ?? []), dataUrl].slice(0, MAX_IMAGES)
       listRef.current = next
       onChange?.(next)
+      clearPdf()
     } catch (error) {
       console.error(error)
       message.error('图片读取失败，请换一张试试')
@@ -62,9 +79,28 @@ function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value
     }
   }
 
+  /** 把已上传的图片在浏览器端拼接成一个 PDF（jsPDF 按需动态加载），生成后嵌在页面里预览 */
+  const exportPdf = async () => {
+    if (!images.length) return
+    setExporting(true)
+    try {
+      const { imagesToPdf } = await import('../lib/pdf')
+      const blob = await imagesToPdf(images)
+      setPdfUrl(URL.createObjectURL(blob))
+      setPdfName(`作业图片_${dayjs().format('YYYYMMDD')}.pdf`)
+      message.success('PDF 已生成，可在线预览')
+    } catch (error) {
+      console.error(error)
+      message.error('PDF 生成失败，请重试')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
-    <div className="edit-images">
-      {images.map((img, index) => (
+    <div>
+      <div className="edit-images">
+        {images.map((img, index) => (
         <div key={`${index}-${img.length}`} className="edit-image-item">
           <AntImage
             src={img}
@@ -85,6 +121,7 @@ function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value
               const next = images.filter((_, i) => i !== index)
               listRef.current = next
               onChange?.(next.length ? next : undefined)
+              clearPdf()
             }}
           />
         </div>
@@ -103,6 +140,22 @@ function ImagesUpload({ value, onChange }: { value?: string[]; onChange?: (value
             上传图片
           </Button>
         </Upload>
+      )}
+      {images.length > 0 && (
+        <Button icon={<FilePdfOutlined />} loading={exporting} onClick={() => void exportPdf()}>
+          生成 PDF
+        </Button>
+      )}
+      </div>
+      {pdfUrl && (
+        <div className="edit-pdf-preview">
+          <iframe src={pdfUrl} title="作业图片 PDF 预览" />
+          <a href={pdfUrl} download={pdfName}>
+            <Button type="primary" icon={<DownloadOutlined />}>
+              下载 PDF
+            </Button>
+          </a>
+        </div>
       )}
     </div>
   )
