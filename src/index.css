@@ -261,19 +261,6 @@ body {
 
 /* ---------- 作业看板 ---------- */
 
-.date-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.date-label {
-  min-width: 136px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--muted);
-}
-
 .stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

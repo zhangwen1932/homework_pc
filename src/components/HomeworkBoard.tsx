@@ -1,7 +1,8 @@
-import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
-import { Button, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
+import { DeleteOutlined } from '@ant-design/icons'
+import { Button, DatePicker, Empty, Popconfirm, Progress, Statistic, Tag } from 'antd'
+import dayjs from 'dayjs'
 import type { CSSProperties } from 'react'
-import { formatDateLabel, humanizeMinutes, todayKey } from '../lib/date'
+import { humanizeMinutes, todayKey } from '../lib/date'
 import { STATUS_LABELS } from '../lib/tools'
 import type { HomeworkItem, HomeworkStatus } from '../types'
 
@@ -63,11 +64,15 @@ export default function HomeworkBoard({
           <h2>作业本</h2>
           <p className="panel-sub">Agent 和手动操作改的是同一份数据</p>
         </div>
-        <div className="date-nav">
-          <Button size="small" icon={<LeftOutlined />} onClick={() => onShiftDate(-1)} aria-label="前一天" />
-          <span className="date-label">{formatDateLabel(dateKey)}</span>
-          <Button size="small" icon={<RightOutlined />} onClick={() => onShiftDate(1)} aria-label="后一天" />
-        </div>
+        <DatePicker
+          value={dayjs(dateKey)}
+          allowClear={false}
+          onChange={(date) => {
+            if (!date) return
+            const delta = date.diff(dayjs(dateKey), 'day')
+            if (delta !== 0) onShiftDate(delta)
+          }}
+        />
       </header>
 
       <div className="stats">
