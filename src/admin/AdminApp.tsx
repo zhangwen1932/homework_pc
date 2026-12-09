@@ -522,8 +522,9 @@ export default function AdminApp() {
       {me.role === 'user' && activeSubject && (
         <SubjectDetail
           subject={activeSubject}
+          date={activeDate ?? undefined}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
-          items={items.filter((item) => item.subject === activeSubject)}
+          items={items.filter((item) => item.subject === activeSubject && (!activeDate || item.date === activeDate))}
           onToggleVerified={toggleVerified}
           onBack={() => setActiveSubject(null)}
         />

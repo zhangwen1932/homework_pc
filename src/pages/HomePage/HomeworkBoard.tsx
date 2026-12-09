@@ -76,6 +76,21 @@ function ElapsedTimer({
   return <span className="doing-timer">{formatElapsed(seconds)}</span>
 }
 
+/** 卡片上展示的累计休息时长：休息中实时走秒（含本次休息），其余显示已累计值，无休息时不渲染 */
+function RestTime({ pausedAt, pausedSeconds }: { pausedAt?: number; pausedSeconds?: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (pausedAt === undefined) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [pausedAt])
+  const seconds =
+    (pausedSeconds ?? 0) + (pausedAt !== undefined ? Math.max(0, Math.floor((now - pausedAt) / 1000)) : 0)
+  if (seconds <= 0) return null
+  const label = seconds < 60 ? `${seconds} 秒` : humanizeMinutes(Math.round(seconds / 60))
+  return <span className="card-rest">休息 {label}</span>
+}
+
 export default function HomeworkBoard({
   dateKey,
   items,
@@ -354,6 +369,7 @@ export default function HomeworkBoard({
                       ) : null}
                       {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
                       {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
+                      <RestTime pausedAt={item.pausedAt} pausedSeconds={item.pausedSeconds} />
                       {item.note ? <span className="card-note">{item.note}</span> : null}
                     </div>
                   </Card>

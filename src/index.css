@@ -477,6 +477,11 @@ body {
   color: #8b5cf6;
 }
 
+/* 卡片上的累计休息时长（休息中实时走秒） */
+.card-rest {
+  color: #ea580c;
+}
+
 /* 作业卡片上的作业图片缩略图（antd Image PreviewGroup，点击放大可翻页） */
 .card-image {
   display: flex;

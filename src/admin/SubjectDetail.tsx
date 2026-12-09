@@ -24,9 +24,11 @@ const STATUS_TEXT: Record<HomeworkStatus, string> = {
 interface SubjectDetailProps {
   /** 学科名，如「数学」 */
   subject: string
+  /** 可选日期（YYYY-MM-DD）；传入时只展示该天的作业明细列表 */
+  date?: string
   /** 当前作业本名称（孩子名），用于标题展示 */
   bookName?: string
-  /** 该学科下的全部作业记录（已按当前作业本过滤） */
+  /** 该学科（且限定日期）下的作业记录（已按当前作业本过滤） */
   items: HomeworkItem[]
   /** 切换某条记录的家长核对状态 */
   onToggleVerified: (item: HomeworkItem) => void
@@ -39,10 +41,13 @@ function formatClock(ts: number) {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** 作业记录列定义（核对列依赖切换回调，需在组件内构建） */
-function buildColumns(onToggleVerified: (item: HomeworkItem) => void): TableProps<HomeworkItem>['columns'] {
+/** 作业记录列定义（核对列依赖切换回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
+function buildColumns(
+  onToggleVerified: (item: HomeworkItem) => void,
+  showDateColumn: boolean,
+): TableProps<HomeworkItem>['columns'] {
   return [
-    { title: '日期', dataIndex: 'date', width: 110 },
+    ...(showDateColumn ? [{ title: '日期', dataIndex: 'date', width: 110 }] : []),
   {
     title: '作业内容',
     dataIndex: 'title',
@@ -121,8 +126,8 @@ function buildColumns(onToggleVerified: (item: HomeworkItem) => void): TableProp
   ]
 }
 
-/** 家长端学科详情页：展示某本作业本某个学科的全部作业内容、完成情况、用时与错题本 */
-export default function SubjectDetail({ subject, bookName, items, onToggleVerified, onBack }: SubjectDetailProps) {
+/** 家长端学科详情页：展示某本作业本某个学科（可限定某天）的作业内容、完成情况、用时与错题本 */
+export default function SubjectDetail({ subject, date, bookName, items, onToggleVerified, onBack }: SubjectDetailProps) {
   const currentBookId = useCurrentBookId()
   const sorted = useMemo(
     () => [...items].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
@@ -154,10 +159,12 @@ export default function SubjectDetail({ subject, bookName, items, onToggleVerifi
           <h2>
             {bookName ? `${bookName} · ` : ''}
             {subject}
+            {date ? ` · ${date}` : ''}
           </h2>
           <p>
-            共 {stat.total} 条记录 · 覆盖 {stat.days} 天 · 完成率 {stat.doneRate}% · 累计实际用时{' '}
-            {stat.minutes ? humanizeMinutes(stat.minutes) : '—'}
+            {date
+              ? `${date} 共 ${stat.total} 条作业 · 完成率 ${stat.doneRate}% · 累计实际用时 ${stat.minutes ? humanizeMinutes(stat.minutes) : '—'}`
+              : `共 ${stat.total} 条记录 · 覆盖 ${stat.days} 天 · 完成率 ${stat.doneRate}% · 累计实际用时 ${stat.minutes ? humanizeMinutes(stat.minutes) : '—'}`}
           </p>
         </div>
       </div>
@@ -186,12 +193,12 @@ export default function SubjectDetail({ subject, bookName, items, onToggleVerifi
       <section className="panel">
         <div className="panel-head">
           <h2>作业记录</h2>
-          <p className="panel-sub">按日期倒序，点击图片可放大查看作业内容</p>
+          <p className="panel-sub">{date ? '仅展示当天的作业明细，点击图片可放大查看' : '按日期倒序，点击图片可放大查看作业内容'}</p>
         </div>
         <Table<HomeworkItem>
           size="small"
           rowKey="id"
-          columns={buildColumns(onToggleVerified)}
+          columns={buildColumns(onToggleVerified, !date)}
           dataSource={sorted}
           pagination={false}
           className="panel-table"
