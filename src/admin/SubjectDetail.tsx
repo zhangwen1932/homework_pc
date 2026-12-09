@@ -10,12 +10,14 @@ import MistakePanel from './MistakePanel'
 const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
   todo: 'default',
   doing: 'gold',
+  paused: 'warning',
   done: 'success',
 }
 
 const STATUS_TEXT: Record<HomeworkStatus, string> = {
   todo: '未开始',
   doing: '进行中',
+  paused: '已暂停',
   done: '已完成',
 }
 
@@ -128,7 +130,7 @@ export default function SubjectDetail({ subject, bookName, items, onToggleVerifi
   )
   const stat = useMemo(() => {
     const done = items.filter((item) => item.status === 'done').length
-    const doing = items.filter((item) => item.status === 'doing').length
+    const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
     const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
     const days = new Set(items.map((item) => item.date)).size
     return {

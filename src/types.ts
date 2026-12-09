@@ -1,4 +1,4 @@
-export type HomeworkStatus = 'todo' | 'doing' | 'done'
+export type HomeworkStatus = 'todo' | 'doing' | 'paused' | 'done'
 
 /** 作业本（按孩子划分，一本对应一个孩子） */
 export interface HomeworkBook {
@@ -23,6 +23,10 @@ export interface HomeworkItem {
   actualMinutes?: number
   /** 开始时间（毫秒时间戳），状态流转到 doing 时由后端记录 */
   startedAt?: number
+  /** 暂停起点（毫秒时间戳），仅暂停中（paused）存在 */
+  pausedAt?: number
+  /** 累计暂停时长（秒），继续时由后端累加；实际用时 = 完成时间 - 开始时间 - 暂停时长 */
+  pausedSeconds?: number
   /** 完成时间（毫秒时间戳），状态流转到 done 时由后端记录 */
   completedAt?: number
   note?: string

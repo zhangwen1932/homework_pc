@@ -50,14 +50,27 @@ function formatElapsed(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
-/** 进行中作业的实时计时器：历史累计用时 + 本次已进行时间，每秒刷新 */
-function ElapsedTimer({ startedAt, baseMinutes }: { startedAt: number; baseMinutes?: number }) {
+/** 进行中作业的实时计时器：历史累计用时 + 本次已进行时间（暂停中冻结展示），每秒刷新 */
+function ElapsedTimer({
+  startedAt,
+  baseMinutes,
+  pausedAt,
+  pausedSeconds,
+}: {
+  startedAt: number
+  baseMinutes?: number
+  pausedAt?: number
+  pausedSeconds?: number
+}) {
   const [now, setNow] = useState(() => Date.now())
+  const paused = pausedAt !== undefined
   useEffect(() => {
+    if (paused) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((now - startedAt) / 1000))
+  }, [paused])
+  const end = paused ? pausedAt : now
+  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((end - startedAt) / 1000) - (pausedSeconds ?? 0))
   return <span className="doing-timer">{formatElapsed(seconds)}</span>
 }
 
@@ -70,7 +83,7 @@ export default function HomeworkBoard({
   onClear,
 }: HomeworkBoardProps) {
   const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing').length
+  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
   const rate = items.length ? Math.round((done / items.length) * 100) : 0
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
   /** 哪些日期有数据（日历圈注） */
@@ -97,7 +110,7 @@ export default function HomeworkBoard({
         )
         const found = Object.values(payload.data)
           .flat()
-          .find((item) => item.status === 'doing')
+          .find((item) => item.status === 'doing' || item.status === 'paused')
         if (!cancelled) setDoingItem(found ?? null)
       } catch {
         if (!cancelled) setDoingItem(null)
@@ -108,7 +121,7 @@ export default function HomeworkBoard({
     }
   }, [currentBookId, homeworkVersion])
 
-  /** 卡片底部操作按钮：状态流转 + 编辑 + 删除 */
+  /** 卡片底部操作按钮：状态流转（开始/暂停/继续/完成）+ 编辑 + 删除 */
   const renderActions = (item: HomeworkItem): ReactNode[] => [
     ...(item.status === 'todo'
       ? [
@@ -116,10 +129,39 @@ export default function HomeworkBoard({
             key="start"
             size="small"
             disabled={!!doingItem && doingItem.id !== item.id}
-            title={doingItem && doingItem.id !== item.id ? `《${doingItem.title}》正在进行中，请先完成` : undefined}
+            title={
+              doingItem && doingItem.id !== item.id
+                ? doingItem.status === 'paused'
+                  ? `《${doingItem.title}》暂停中，请先继续或完成`
+                  : `《${doingItem.title}》正在进行中，请先完成`
+                : undefined
+            }
             onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}
           >
             开始
+          </Button>,
+        ]
+      : []),
+    ...(item.status === 'doing'
+      ? [
+          <Button
+            key="pause"
+            size="small"
+            onClick={() => onAction('update_homework', { id: item.id, status: 'paused' })}
+          >
+            暂停
+          </Button>,
+        ]
+      : []),
+    ...(item.status === 'paused'
+      ? [
+          <Button
+            key="resume"
+            size="small"
+            type="primary"
+            onClick={() => onAction('update_homework', { id: item.id, status: 'doing' })}
+          >
+            继续
           </Button>,
         ]
       : []),
@@ -128,7 +170,7 @@ export default function HomeworkBoard({
           <Button
             key="done"
             size="small"
-            type="primary"
+            type={item.status === 'paused' ? 'default' : 'primary'}
             onClick={() => onAction('update_homework', { id: item.id, status: 'done' })}
           >
             完成
@@ -223,8 +265,8 @@ export default function HomeworkBoard({
       </div>
 
       {doingItem && (
-        <div className="doing-banner">
-          <span className="doing-banner-label">正在进行</span>
+        <div className={`doing-banner${doingItem.status === 'paused' ? ' is-paused' : ''}`}>
+          <span className="doing-banner-label">{doingItem.status === 'paused' ? '已暂停' : '正在进行'}</span>
           <div className="doing-banner-info">
             <span className="doing-banner-subject" style={{ color: subjectTextColor(doingItem.subject) }}>
               {doingItem.subject}
@@ -235,7 +277,13 @@ export default function HomeworkBoard({
             {doingItem.date !== dateKey && <span className="doing-banner-date">{doingItem.date} 开始</span>}
           </div>
           <span className="doing-banner-timer">
-            已用时 <ElapsedTimer startedAt={doingItem.startedAt ?? doingItem.updatedAt} baseMinutes={doingItem.actualMinutes} />
+            已用时{' '}
+            <ElapsedTimer
+              startedAt={doingItem.startedAt ?? doingItem.updatedAt}
+              baseMinutes={doingItem.actualMinutes}
+              pausedAt={doingItem.pausedAt}
+              pausedSeconds={doingItem.pausedSeconds}
+            />
           </span>
         </div>
       )}

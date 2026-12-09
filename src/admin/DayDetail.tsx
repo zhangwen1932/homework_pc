@@ -30,7 +30,7 @@ export default function DayDetail({ date, bookName, items, onSelectSubject, onBa
   /** 当天整体统计 */
   const stat = useMemo(() => {
     const done = items.filter((item) => item.status === 'done').length
-    const doing = items.filter((item) => item.status === 'doing').length
+    const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
     const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
     return {
       total: items.length,
@@ -53,7 +53,7 @@ export default function DayDetail({ date, bookName, items, onSelectSubject, onBa
     return [...map.entries()]
       .map(([subject, list]) => {
         const done = list.filter((item) => item.status === 'done').length
-        const doing = list.filter((item) => item.status === 'doing').length
+        const doing = list.filter((item) => item.status === 'doing' || item.status === 'paused').length
         return {
           subject,
           total: list.length,

@@ -367,6 +367,16 @@ body {
   padding: 2px 10px;
 }
 
+/** 暂停中横幅：标签换成灰色，弱化“正在进行”的紧迫感 */
+.doing-banner.is-paused {
+  border-color: #cbd5e1;
+  background: linear-gradient(90deg, #f8fafc, #f1f5f9);
+}
+
+.doing-banner.is-paused .doing-banner-label {
+  background: #94a3b8;
+}
+
 .doing-banner-info {
   flex: 1;
   min-width: 0;
@@ -424,6 +434,13 @@ body {
   background: #fffbeb;
   border-color: #fde68a;
   box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+/** 暂停中卡片：沿用进行中的暖色但降低饱和度 */
+.hw-card.hw-card-paused {
+  background: #fffef5;
+  border-color: #fef3c7;
+  box-shadow: inset 3px 0 0 #fbbf24;
 }
 
 .hw-card.hw-card-done {

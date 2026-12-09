@@ -14,6 +14,7 @@ export interface ToolContext {
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   todo: '未开始',
   doing: '进行中',
+  paused: '已暂停',
   done: '已完成',
 }
 
@@ -21,6 +22,7 @@ export const STATUS_LABELS: Record<HomeworkStatus, string> = {
 export const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
   todo: 'default',
   doing: 'processing',
+  paused: 'warning',
   done: 'success',
 }
 
@@ -31,7 +33,14 @@ const STATUS_ALIASES: Record<string, HomeworkStatus> = {
   '未完成': 'todo',
   doing: 'doing',
   in_progress: 'doing',
+  resume: 'doing',
   '进行中': 'doing',
+  '继续': 'doing',
+  paused: 'paused',
+  pause: 'paused',
+  '暂停': 'paused',
+  '暂停中': 'paused',
+  '休息一下': 'paused',
   done: 'done',
   finished: 'done',
   '已完成': 'done',
@@ -79,7 +88,7 @@ export interface DailySummary {
 export function buildDailySummary(bookId: string, date: string): DailySummary {
   const items = homeworkStore.getByDate(bookId, date)
   const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing').length
+  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
   const todo = items.length - done - doing
   return {
     date,
@@ -359,14 +368,18 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: 'update_homework',
       description:
-        '更新作业状态或用时。用户说"写完了/做完了/还没写/正在写"时使用；只传 subject 表示该学科下匹配到的作业都会更新。',
+        '更新作业状态或用时。用户说"写完了/做完了/还没写/正在写/休息一下（暂停）/继续写"时使用；只传 subject 表示该学科下匹配到的作业都会更新。',
       parameters: {
         type: 'object',
         properties: {
           id: { type: 'string', description: '作业 id，最精确的定位方式' },
           subject: { type: 'string', description: '学科，例如 数学' },
           title: { type: 'string', description: '作业内容关键词，用于缩小匹配范围' },
-          status: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo=未开始，doing=进行中，done=已完成' },
+          status: {
+            type: 'string',
+            enum: ['todo', 'doing', 'paused', 'done'],
+            description: 'todo=未开始，doing=进行中（也用于从暂停中继续），paused=暂停休息，done=已完成',
+          },
           actual_minutes: { type: 'number', description: '实际用时（分钟）' },
           note: { type: 'string', description: '补充备注' },
           date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },

@@ -3,7 +3,7 @@ import { requireAdmin } from './auth.js'
 import { bookStore, homeworkStore, todayKey, uid } from './store.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const STATUSES = new Set(['todo', 'doing', 'done'])
+const STATUSES = new Set(['todo', 'doing', 'paused', 'done'])
 
 function resolveDate(value) {
   return typeof value === 'string' && DATE_RE.test(value) ? value : todayKey()
@@ -37,7 +37,7 @@ function findOtherDoing(bookId, excludeId) {
 function toDailySummary(date, bookId) {
   const items = homeworkStore.getByDate(date, bookId)
   const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing').length
+  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
   const todo = items.length - done - doing
   return {
     date,
@@ -224,23 +224,43 @@ export function homeworkRouter() {
     /** reviewImages（AI 点评照片）传 null 或空数组表示清空，上限 36 张 */
     if (body.reviewImages !== undefined) changes.reviewImages = normalizeImages(body.reviewImages, 36)
 
-    /** 状态流转时自动记录开始/完成时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
+    /** 状态流转时自动记录开始/完成/暂停时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
     const now = Date.now()
     if (changes.status && changes.status !== existing.status) {
       if (changes.status === 'doing') {
-        // 开始（或重新开始）：记录开始时间，清掉上次完成标记
         changes.startedAt = now
         changes.completedAt = undefined
+        if (existing.status === 'paused' && existing.pausedAt) {
+          // 继续：把刚结束的这段休息累计进暂停时长
+          changes.pausedSeconds = Math.round((existing.pausedSeconds ?? 0) + (now - existing.pausedAt) / 1000)
+          changes.pausedAt = undefined
+        } else {
+          // 开始（或重新开始）：重置暂停记录
+          changes.pausedSeconds = 0
+          changes.pausedAt = undefined
+        }
+      } else if (changes.status === 'paused') {
+        // 暂停：记录暂停起点（仅进行中的作业可暂停）
+        if (existing.status === 'doing') {
+          changes.pausedAt = now
+        } else {
+          delete changes.status
+        }
       } else if (changes.status === 'done') {
-        // 完成：记录完成时间；有开始时间且客户端没显式给实际用时 → 自动按差值推算（不足 1 分钟按 1 分钟）
+        // 完成：记录完成时间；有开始时间且客户端没显式给实际用时 → 自动按差值推算（不足 1 分钟按 1 分钟），暂停时长要扣除
         changes.completedAt = now
+        if (existing.status === 'paused') changes.pausedAt = undefined
         if (existing.startedAt && body.actualMinutes === undefined) {
-          changes.actualMinutes = Math.max(1, Math.round((now - existing.startedAt) / 60000))
+          const pausedMs = (existing.pausedSeconds ?? 0) * 1000
+            + (existing.status === 'paused' && existing.pausedAt ? now - existing.pausedAt : 0)
+          changes.actualMinutes = Math.max(1, Math.round((now - existing.startedAt - pausedMs) / 60000))
         }
       } else {
         // 回退到未开始：清空计时，下次开始重新记录
         changes.startedAt = undefined
         changes.completedAt = undefined
+        changes.pausedAt = undefined
+        changes.pausedSeconds = 0
       }
     }
 

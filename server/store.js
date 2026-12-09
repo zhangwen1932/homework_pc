@@ -111,6 +111,14 @@ if (!homeworkColumns.includes('review_images')) {
   db.exec('ALTER TABLE homework ADD COLUMN review_images TEXT')
 }
 
+/** 旧库迁移：homework 表补暂停列（暂停起点毫秒时间戳 + 累计暂停秒数，暂停后实际用时要扣除暂停时长） */
+if (!homeworkColumns.includes('paused_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN paused_at INTEGER')
+}
+if (!homeworkColumns.includes('paused_seconds')) {
+  db.exec('ALTER TABLE homework ADD COLUMN paused_seconds INTEGER')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -161,6 +169,8 @@ function toItem(row) {
     estimatedMinutes: row.estimated_minutes ?? undefined,
     actualMinutes: row.actual_minutes ?? undefined,
     startedAt: row.started_at ?? undefined,
+    pausedAt: row.paused_at ?? undefined,
+    pausedSeconds: row.paused_seconds ?? undefined,
     completedAt: row.completed_at ?? undefined,
     note: row.note ?? undefined,
     images: parseImageColumn(row.images),
@@ -196,6 +206,8 @@ const PATCHABLE = {
   estimatedMinutes: 'estimated_minutes',
   actualMinutes: 'actual_minutes',
   startedAt: 'started_at',
+  pausedAt: 'paused_at',
+  pausedSeconds: 'paused_seconds',
   completedAt: 'completed_at',
   note: 'note',
   images: 'images',
@@ -225,11 +237,11 @@ export const homeworkStore = {
     return grouped
   },
 
-  /** 某本作业本里处于「进行中」的全部记录（同一本子同时只允许一条进行中） */
+  /** 某本作业本里处于「进行中/暂停中」的全部记录（同一本子同时只允许一条，暂停也算占用名额） */
   findDoingByBook(bookId) {
     const out = []
     for (const row of byBookStmt.iterate(bookId)) {
-      if (row.status === 'doing') out.push(toItem(row))
+      if (row.status === 'doing' || row.status === 'paused') out.push(toItem(row))
     }
     return out
   },

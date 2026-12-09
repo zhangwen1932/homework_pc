@@ -29,12 +29,14 @@ interface LlmConfigView {
 const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
   todo: 'default',
   doing: 'processing',
+  paused: 'warning',
   done: 'success',
 }
 
 const STATUS_TEXT: Record<HomeworkStatus, string> = {
   todo: '未开始',
   doing: '进行中',
+  paused: '已暂停',
   done: '已完成',
 }
 
@@ -57,7 +59,7 @@ interface SubjectRow {
 
 function summarize(items: HomeworkItem[]) {
   const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing').length
+  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
   return { total: items.length, done, doing, todo: items.length - done - doing }
 }
 
