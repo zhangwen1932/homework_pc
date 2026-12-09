@@ -314,7 +314,9 @@ body {
 
 .board-body {
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: 4px 18px 12px;
 }
 
@@ -324,8 +326,22 @@ body {
   font-size: 13px;
 }
 
-/* tab 内容区不用默认的动画占位，卡片间距沿用 hw-card */
-.board-tabs .ant-tabs-content-holder {
+/* tab 栏固定：占满剩余高度，标签栏不随内容滚动 */
+.board-tabs {
+  flex: 1;
+  min-height: 0;
+}
+
+.board-tabs .ant-tabs-nav {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+/* tab 内容区：仅此区域滚动（antd v6 内容容器类名为 ant-tabs-body-holder） */
+.board-tabs .ant-tabs-body-holder {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding-top: 8px;
 }
 
