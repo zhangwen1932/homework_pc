@@ -36,7 +36,7 @@ const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
 const STATUS_TEXT: Record<HomeworkStatus, string> = {
   todo: '未开始',
   doing: '进行中',
-  paused: '已暂停',
+  paused: '休息中',
   done: '已完成',
 }
 

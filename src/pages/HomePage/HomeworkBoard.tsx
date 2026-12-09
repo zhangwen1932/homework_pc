@@ -50,7 +50,7 @@ function formatElapsed(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
-/** 进行中作业的实时计时器：历史累计用时 + 本次已进行时间（暂停中冻结展示），每秒刷新 */
+/** 进行中作业的实时计时器：工作中显示已作业时长（扣除历史暂停），休息中实时统计本次休息时长，每秒刷新 */
 function ElapsedTimer({
   startedAt,
   baseMinutes,
@@ -63,14 +63,16 @@ function ElapsedTimer({
   pausedSeconds?: number
 }) {
   const [now, setNow] = useState(() => Date.now())
-  const paused = pausedAt !== undefined
   useEffect(() => {
-    if (paused) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [paused])
-  const end = paused ? pausedAt : now
-  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((end - startedAt) / 1000) - (pausedSeconds ?? 0))
+  }, [])
+  if (pausedAt !== undefined) {
+    // 休息中：从暂停起点开始实时走秒，统计本次休息时长
+    const rest = Math.max(0, Math.floor((now - pausedAt) / 1000))
+    return <span className="doing-timer doing-rest-timer">{formatElapsed(rest)}</span>
+  }
+  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((now - startedAt) / 1000) - (pausedSeconds ?? 0))
   return <span className="doing-timer">{formatElapsed(seconds)}</span>
 }
 
@@ -83,7 +85,6 @@ export default function HomeworkBoard({
   onClear,
 }: HomeworkBoardProps) {
   const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
   const rate = items.length ? Math.round((done / items.length) * 100) : 0
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
   /** 哪些日期有数据（日历圈注） */
@@ -132,7 +133,7 @@ export default function HomeworkBoard({
             title={
               doingItem && doingItem.id !== item.id
                 ? doingItem.status === 'paused'
-                  ? `《${doingItem.title}》暂停中，请先继续或完成`
+                  ? `《${doingItem.title}》休息中，请先继续或完成`
                   : `《${doingItem.title}》正在进行中，请先完成`
                 : undefined
             }
@@ -256,7 +257,7 @@ export default function HomeworkBoard({
 
       <div className="stats">
         <Statistic title="已完成" value={done} suffix={`/${items.length}`} valueStyle={{ fontSize: 16, fontWeight: 700 }} />
-        <Statistic title="进行中" value={doing} valueStyle={{ fontSize: 16, fontWeight: 700 }} />
+        {/* <Statistic title="进行中" value={doing} valueStyle={{ fontSize: 16, fontWeight: 700 }} /> */}
         <Statistic title="完成率" value={rate} suffix="%" valueStyle={{ fontSize: 16, fontWeight: 700 }} />
         <Statistic
           title="累计用时"
@@ -270,7 +271,7 @@ export default function HomeworkBoard({
 
       {doingItem && (
         <div className={`doing-banner${doingItem.status === 'paused' ? ' is-paused' : ''}`}>
-          <span className="doing-banner-label">{doingItem.status === 'paused' ? '已暂停' : '正在进行'}</span>
+          <span className="doing-banner-label">{doingItem.status === 'paused' ? '休息中' : '正在进行'}</span>
           <div className="doing-banner-info">
             <span className="doing-banner-subject" style={{ color: subjectTextColor(doingItem.subject) }}>
               {doingItem.subject}
@@ -281,7 +282,7 @@ export default function HomeworkBoard({
             {doingItem.date !== dateKey && <span className="doing-banner-date">{doingItem.date} 开始</span>}
           </div>
           <span className="doing-banner-timer">
-            已用时{' '}
+            {doingItem.status === 'paused' ? '本次休息' : '已用时'}{' '}
             <ElapsedTimer
               startedAt={doingItem.startedAt ?? doingItem.updatedAt}
               baseMinutes={doingItem.actualMinutes}

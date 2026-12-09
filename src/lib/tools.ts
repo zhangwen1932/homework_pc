@@ -14,7 +14,7 @@ export interface ToolContext {
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   todo: '未开始',
   doing: '进行中',
-  paused: '已暂停',
+  paused: '休息中',
   done: '已完成',
 }
 

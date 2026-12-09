@@ -227,18 +227,18 @@ export function homeworkRouter() {
     /** 状态流转时自动记录开始/完成/暂停时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
     const now = Date.now()
     if (changes.status && changes.status !== existing.status) {
-      if (changes.status === 'doing') {
+      if (changes.status === 'doing' && existing.status === 'paused' && existing.pausedAt) {
+        // 从休息中继续：保留原始 startedAt（暂停前的已作业时长不能丢），
+        // 只把刚结束的这段休息累计进暂停时长，总用时 = 完成时间 - 开始时间 - 暂停时长
+        changes.completedAt = undefined
+        changes.pausedSeconds = Math.round((existing.pausedSeconds ?? 0) + (now - existing.pausedAt) / 1000)
+        changes.pausedAt = undefined
+      } else if (changes.status === 'doing') {
+        // 全新开始（或重新开始）：记录起点并重置暂停记录
         changes.startedAt = now
         changes.completedAt = undefined
-        if (existing.status === 'paused' && existing.pausedAt) {
-          // 继续：把刚结束的这段休息累计进暂停时长
-          changes.pausedSeconds = Math.round((existing.pausedSeconds ?? 0) + (now - existing.pausedAt) / 1000)
-          changes.pausedAt = undefined
-        } else {
-          // 开始（或重新开始）：重置暂停记录
-          changes.pausedSeconds = 0
-          changes.pausedAt = undefined
-        }
+        changes.pausedSeconds = 0
+        changes.pausedAt = undefined
       } else if (changes.status === 'paused') {
         // 暂停：记录暂停起点（仅进行中的作业可暂停）
         if (existing.status === 'doing') {
