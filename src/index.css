@@ -679,7 +679,7 @@ body {
 
 /* ---------- 日历圈注 ---------- */
 
-/* DatePicker 单元格：有数据的日期用圆圈框住数字 */
+/* DatePicker 单元格：有数据的日期用圆圈框住数字（今天蓝圈 / 全部完成绿圈 / 有未完成红圈） */
 .date-cell {
   display: inline-flex;
   align-items: center;
@@ -689,6 +689,29 @@ body {
 .date-cell .ant-picker-cell-inner {
   border: 1.5px solid var(--accent);
   border-radius: 999px;
+}
+
+/** 关掉 antd 自带的「今天」方框描边，避免和自定义圈注叠加成双框 */
+.date-cell .ant-picker-cell-inner::before {
+  content: none;
+}
+
+.date-cell.date-cell-today .ant-picker-cell-inner {
+  border-color: #3b82f6;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.date-cell.date-cell-done .ant-picker-cell-inner {
+  border-color: #22c55e;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.date-cell.date-cell-pending .ant-picker-cell-inner {
+  border-color: #ef4444;
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 /* ---------- 多作业本 ---------- */

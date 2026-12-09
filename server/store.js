@@ -193,7 +193,7 @@ const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND boo
 const byBookStmt = db.prepare('SELECT * FROM homework WHERE book_id = ? ORDER BY rowid')
 const allStmt = db.prepare('SELECT * FROM homework ORDER BY rowid')
 const dateCountByBookStmt =
-  'SELECT date, COUNT(*) AS count FROM homework WHERE book_id = ? GROUP BY date ORDER BY date'
+  'SELECT date, COUNT(*) AS count, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS done FROM homework WHERE book_id = ? GROUP BY date ORDER BY date'
 const deleteStmt = db.prepare('DELETE FROM homework WHERE id = ?')
 const deleteByBookStmt = db.prepare('DELETE FROM homework WHERE book_id = ?')
 
@@ -251,9 +251,12 @@ export const homeworkStore = {
     return byDateBookStmt.all(date, bookId).map(toItem)
   },
 
-  /** 某本作业本里哪些日期有数据：[{ date, count }]，供日历圈注回显 */
+  /** 某本作业本里哪些日期有数据：[{ date, count, done }]，供日历圈注回显（done=已完成条数） */
   getDateCounts(bookId) {
-    return db.prepare(dateCountByBookStmt).all(bookId).map((row) => ({ date: row.date, count: Number(row.count) }))
+    return db
+      .prepare(dateCountByBookStmt)
+      .all('done', bookId)
+      .map((row) => ({ date: row.date, count: Number(row.count), done: Number(row.done) }))
   },
 
   findById(id) {

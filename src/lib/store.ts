@@ -22,8 +22,14 @@ function cacheKey(bookId: string, date: string): string {
   return `${bookId}|${date}`
 }
 
-/** 日期 → 当前本子该日作业条数，用于日历圈注回显（数据源 /api/homework/dates） */
-let dateCounts: Record<string, number> = {}
+/** 单日作业统计：total=总条数，done=已完成条数，用于日历圈注颜色 */
+export interface HomeworkDateStat {
+  total: number
+  done: number
+}
+
+/** 日期 → 当前本子该日作业统计，用于日历圈注回显（数据源 /api/homework/dates） */
+let dateCounts: Record<string, HomeworkDateStat> = {}
 
 /** 作业本列表缓存（数据源 /api/books） */
 let books: HomeworkBook[] = NO_BOOKS
@@ -46,7 +52,7 @@ function commit(next: HomeworkDB) {
   listeners.forEach((listener) => listener())
 }
 
-function commitDateCounts(next: Record<string, number>) {
+function commitDateCounts(next: Record<string, HomeworkDateStat>) {
   dateCounts = next
   listeners.forEach((listener) => listener())
 }
@@ -139,17 +145,17 @@ export const homeworkStore = {
   },
 
   /** 读「哪些日期有数据」缓存（同步），需要最新数据时先调用 refreshDateCounts */
-  getDateCounts(): Record<string, number> {
+  getDateCounts(): Record<string, HomeworkDateStat> {
     return dateCounts
   },
 
-  /** 从后端拉取当前本子哪些日期有数据，供日历圈注回显 */
+  /** 从后端拉取当前本子哪些日期有数据（含完成数），供日历圈注回显 */
   async refreshDateCounts(bookId: string): Promise<void> {
-    const { dates } = await request<{ dates: Array<{ date: string; count: number }> }>(
+    const { dates } = await request<{ dates: Array<{ date: string; count: number; done: number }> }>(
       `/api/homework/dates?bookId=${encodeURIComponent(bookId)}`,
     )
-    const next: Record<string, number> = {}
-    for (const { date, count } of dates) next[date] = count
+    const next: Record<string, HomeworkDateStat> = {}
+    for (const { date, count, done } of dates) next[date] = { total: count, done }
     commitDateCounts(next)
   },
 
@@ -288,8 +294,8 @@ export function useHomework(bookId: string, date: string): HomeworkItem[] {
   return useSyncExternalStore(subscribe, () => homeworkStore.getByDate(bookId, date))
 }
 
-/** 订阅「哪些日期有数据」（日期 → 条数），用于日历圈注回显 */
-export function useHomeworkDates(): Record<string, number> {
+/** 订阅「哪些日期有数据」（日期 → 完成统计），用于日历圈注回显 */
+export function useHomeworkDates(): Record<string, HomeworkDateStat> {
   return useSyncExternalStore(subscribe, () => homeworkStore.getDateCounts())
 }
 

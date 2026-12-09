@@ -230,11 +230,15 @@ export default function HomeworkBoard({
           cellRender={(current, info) => {
             if (info.type !== 'date' || !dayjs.isDayjs(current)) return info.originNode
             const key = current.format('YYYY-MM-DD')
-            const count = dateCounts[key]
-            if (!count) return info.originNode
-            /** 有数据的日期：圈住日期数字 */
+            const stat = dateCounts[key]
+            if (!stat) return info.originNode
+            /** 圈注颜色：今天蓝圈 > 全部完成绿圈 > 有未完成红圈 */
+            const classes = ['date-cell']
+            if (key === dayjs().format('YYYY-MM-DD')) classes.push('date-cell-today')
+            else if (stat.done >= stat.total) classes.push('date-cell-done')
+            else classes.push('date-cell-pending')
             return (
-              <div className="date-cell" title={`${key} 有 ${count} 条作业`}>
+              <div className={classes.join(' ')} title={`${key} 有 ${stat.total} 条作业，已完成 ${stat.done} 条`}>
                 {info.originNode}
               </div>
             )
