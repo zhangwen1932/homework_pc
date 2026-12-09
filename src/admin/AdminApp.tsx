@@ -6,6 +6,7 @@ import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
 import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
+import DayDetail from './DayDetail'
 import SubjectDetail from './SubjectDetail'
 
 /** 开发期直连后端(5173 → 3001，后端已开 CORS)；生产环境同源部署走相对路径 */
@@ -84,30 +85,41 @@ function groupBy(items: HomeworkItem[], key: (item: HomeworkItem) => string) {
   return map
 }
 
-const dailyColumns: TableProps<DailyRow>['columns'] = [
-  { title: '日期', dataIndex: 'date' },
-  { title: '总数', dataIndex: 'total' },
-  { title: '完成', dataIndex: 'done' },
-  { title: '进行中', dataIndex: 'doing' },
-  { title: '待办', dataIndex: 'todo' },
-  {
-    title: '完成率',
-    dataIndex: 'doneRate',
-    render: (_, row) => (
-      <div className="bar-cell">
-        <Progress
-          percent={row.doneRate}
-          size="small"
-          showInfo={false}
-          strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
-          style={{ width: 90, marginInlineEnd: 8 }}
-        />
-        {row.doneRate}%
-      </div>
-    ),
-  },
-  { title: '实际用时', dataIndex: 'minutes', render: (minutes: number) => formatMinutes(minutes) },
-]
+function buildDailyColumns(onOpenDate: (date: string) => void): TableProps<DailyRow>['columns'] {
+  return [
+    { title: '日期', dataIndex: 'date' },
+    { title: '总数', dataIndex: 'total' },
+    { title: '完成', dataIndex: 'done' },
+    { title: '进行中', dataIndex: 'doing' },
+    { title: '待办', dataIndex: 'todo' },
+    {
+      title: '完成率',
+      dataIndex: 'doneRate',
+      render: (_, row) => (
+        <div className="bar-cell">
+          <Progress
+            percent={row.doneRate}
+            size="small"
+            showInfo={false}
+            strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
+            style={{ width: 90, marginInlineEnd: 8 }}
+          />
+          {row.doneRate}%
+        </div>
+      ),
+    },
+    { title: '实际用时', dataIndex: 'minutes', render: (minutes: number) => formatMinutes(minutes) },
+    {
+      title: '操作',
+      width: 80,
+      render: (_, row) => (
+        <Button size="small" type="link" onClick={() => onOpenDate(row.date)}>
+          详情
+        </Button>
+      ),
+    },
+  ]
+}
 
 interface RecentRow extends HomeworkItem {}
 
@@ -168,8 +180,10 @@ export default function AdminApp() {
     if (me?.role === 'user') void bookStore.refresh()
   }, [me])
 
-  /** 学科详情页：普通用户从学科分布点「详情」进入，null 为列表视图 */
+  /** 学科详情页：普通用户从学科分布或当日详情点「详情」进入，null 为非学科视图 */
   const [activeSubject, setActiveSubject] = useState<string | null>(null)
+  /** 当日详情页：普通用户从每日概览点「详情」进入，null 为列表视图 */
+  const [activeDate, setActiveDate] = useState<string | null>(null)
 
   /** 普通用户（家长端）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
   useEffect(() => {
@@ -477,7 +491,10 @@ export default function AdminApp() {
                 style={{ minWidth: 130 }}
                 placeholder="选择作业本"
                 value={currentBookId}
-                onChange={(id) => bookStore.select(id)}
+                onChange={(id) => {
+                  bookStore.select(id)
+                  setActiveDate(null)
+                }}
                 options={switchableBooks.map((book) => ({ value: book.id, label: book.name }))}
               />
             </Space>
@@ -510,7 +527,17 @@ export default function AdminApp() {
         />
       )}
 
-      {me.role === 'user' && !activeSubject && (
+      {me.role === 'user' && !activeSubject && activeDate && (
+        <DayDetail
+          date={activeDate}
+          bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
+          items={items.filter((item) => item.date === activeDate)}
+          onSelectSubject={(subject) => setActiveSubject(subject)}
+          onBack={() => setActiveDate(null)}
+        />
+      )}
+
+      {me.role === 'user' && !activeSubject && !activeDate && (
         <section className="stat-cards">
           <div className="stat-card">
             <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
@@ -623,17 +650,17 @@ export default function AdminApp() {
           </>
         )}
 
-        {me.role === 'user' && !activeSubject && (
+        {me.role === 'user' && !activeSubject && !activeDate && (
           <>
             <section className="panel">
               <div className="panel-head">
                 <h2>每日概览</h2>
-                <p className="panel-sub">当前作业本按日期统计作业完成情况</p>
+                <p className="panel-sub">当前作业本按日期统计作业完成情况，点「详情」查看当天各科情况</p>
               </div>
               <Table<DailyRow>
                 size="small"
                 rowKey="date"
-                columns={dailyColumns}
+                columns={buildDailyColumns((date) => setActiveDate(date))}
                 dataSource={dailyRows}
                 loading={!loaded}
                 pagination={false}
@@ -655,9 +682,6 @@ export default function AdminApp() {
                       <strong>{row.subject}</strong>
                       <span>
                         {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
-                        <Button size="small" type="link" onClick={() => setActiveSubject(row.subject)}>
-                          详情
-                        </Button>
                       </span>
                     </div>
                     <Progress
