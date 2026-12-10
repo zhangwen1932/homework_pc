@@ -15,7 +15,7 @@ interface LoginValues {
   password: string
 }
 
-export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }) {
+export default function LoginForm({ onSuccess, onBack }: { onSuccess: (me: Me) => void; onBack?: () => void }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -42,11 +42,11 @@ export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <h1>作业小管家 · 家长端</h1>
-        <p className="login-sub">请登录后继续</p>
+        <h1>作业小管家 · 管理端</h1>
+        <p className="login-sub">家长端无需登录，此处仅供管理员配置使用</p>
         <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={(values) => void submit(values)}>
           <Form.Item label="用户名" name="username" rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<UserOutlined />} placeholder="admin 或 user" autoFocus />
+            <Input prefix={<UserOutlined />} placeholder="admin" autoFocus />
           </Form.Item>
           <Form.Item label="密码" name="password" rules={[{ required: true, message: '请输入密码' }]}>
             <Input.Password prefix={<LockOutlined />} placeholder="请输入密码" />
@@ -55,8 +55,13 @@ export default function LoginForm({ onSuccess }: { onSuccess: (me: Me) => void }
             <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />
           )}
           <Button type="primary" htmlType="submit" block loading={loading}>
-            登录
+            进入管理端
           </Button>
+          {onBack && (
+            <Button block style={{ marginTop: 12 }} onClick={onBack}>
+              返回家长端
+            </Button>
+          )}
         </Form>
       </div>
     </div>

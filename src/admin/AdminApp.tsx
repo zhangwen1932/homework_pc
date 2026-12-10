@@ -153,8 +153,10 @@ function flattenHomework(json: { data?: HomeworkItem[] | Record<string, Homework
 
 export default function AdminApp() {
   const { message } = App.useApp()
-  /** undefined = 正在检查登录态；null = 未登录；否则为已登录用户 */
+  /** undefined = 正在检查登录态；null = 家长模式（免登录）；admin 对象 = 已进入管理端 */
   const [me, setMe] = useState<Me | null | undefined>(undefined)
+  /** 家长模式点「管理端」入口后弹出管理员登录页 */
+  const [showLogin, setShowLogin] = useState(false)
   const [items, setItems] = useState<HomeworkItem[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -175,21 +177,21 @@ export default function AdminApp() {
   const [renameValue, setRenameValue] = useState('')
   const [bookBusy, setBookBusy] = useState(false)
 
-  /** 普通用户（家长端）：订阅作业本列表与当前选中，用于切换当前作业本 */
+  /** 家长模式（免登录）：订阅作业本列表与当前选中，用于切换当前作业本 */
   const switchableBooks = useBooks()
   const currentBookId = useCurrentBookId()
   useEffect(() => {
-    if (me?.role === 'user') void bookStore.refresh()
+    if (me !== undefined && me?.role !== 'admin') void bookStore.refresh()
   }, [me])
 
-  /** 学科详情页：普通用户从学科分布或当日详情点「详情」进入，null 为非学科视图 */
+  /** 学科详情页：家长从学科分布或当日详情点「详情」进入，null 为非学科视图 */
   const [activeSubject, setActiveSubject] = useState<string | null>(null)
-  /** 当日详情页：普通用户从每日概览点「详情」进入，null 为列表视图 */
+  /** 当日详情页：家长从每日概览点「详情」进入，null 为列表视图 */
   const [activeDate, setActiveDate] = useState<string | null>(null)
 
-  /** 普通用户（家长端）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
+  /** 家长模式（免登录）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
   useEffect(() => {
-    if (me?.role !== 'user' || !currentBookId) return
+    if (me === undefined || me?.role === 'admin' || !currentBookId) return
     fetch(`${API_BASE}/api/homework?bookId=${encodeURIComponent(currentBookId)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('接口请求失败')
@@ -199,13 +201,13 @@ export default function AdminApp() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
   }, [me, currentBookId])
 
-  const load = useCallback(async (role: 'admin' | 'user') => {
+  const load = useCallback(async (isAdmin: boolean) => {
     try {
       const statusRes = await fetch(`${API_BASE}/api/llm/status`)
       if (!statusRes.ok) throw new Error('接口请求失败')
       setStatus((await statusRes.json()) as LlmStatus)
-      /** 模型配置仅管理员可见；普通用户（家长）可见统计卡并切换当前作业本 */
-      if (role === 'admin') {
+      /** 模型配置仅管理端可见；家长模式可见统计卡并切换当前作业本 */
+      if (isAdmin) {
         const [configRes, hwRes, booksRes] = await Promise.all([
           fetch(`${API_BASE}/api/llm/config`),
           fetch(`${API_BASE}/api/homework`),
@@ -218,7 +220,7 @@ export default function AdminApp() {
         setBooks(booksJson.books ?? [])
         setConfig(configJson)
       } else {
-        /** 普通用户的作业数据由下方 effect 按当前作业本拉取 */
+        /** 家长模式的作业数据由上方 effect 按当前作业本拉取 */
         setConfig(null)
       }
       setError('')
@@ -244,16 +246,19 @@ export default function AdminApp() {
   }, [])
 
   useEffect(() => {
-    if (!me) return
-    void load(me.role)
+    /** 家长模式（me 为 null）也要执行：拉取模型状态并置 loaded，否则表格一直转圈 */
+    if (me === undefined) return
+    void load(me?.role === 'admin')
   }, [me, load])
 
+  /** 退出管理端：清掉管理员会话，回到免登录的家长模式 */
   const logout = useCallback(async () => {
     try {
       await fetch(`${API_BASE}/api/auth/logout`, { method: 'POST', credentials: 'include' })
     } finally {
       setMe(null)
       setItems([])
+      setShowLogin(false)
     }
   }, [])
 
@@ -303,7 +308,7 @@ export default function AdminApp() {
       setApiKey('')
       setFormTouched(false)
       message.success('已保存，配置即时生效')
-      await load(me?.role ?? 'user')
+      await load(me?.role === 'admin')
     } catch (err) {
       message.error(`保存失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -324,7 +329,7 @@ export default function AdminApp() {
       setApiKey('')
       setFormTouched(false)
       message.success('已清除 API Key，回退到环境变量/默认值')
-      await load(me?.role ?? 'user')
+      await load(me?.role === 'admin')
     } catch (err) {
       message.error(`清除失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -351,7 +356,7 @@ export default function AdminApp() {
       if (!res.ok) throw new Error(json.message || '创建失败')
       setNewBookName('')
       message.success(`已创建作业本「${name}」`)
-      await load(me?.role ?? 'user')
+      await load(me?.role === 'admin')
     } catch (err) {
       message.error(`创建失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -383,13 +388,13 @@ export default function AdminApp() {
       if (!res.ok) throw new Error(json.message || '重命名失败')
       setRenamingId(null)
       message.success('已重命名')
-      await load(me?.role ?? 'user')
+      await load(true)
     } catch (err) {
       message.error(`重命名失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
       setBookBusy(false)
     }
-  }, [load, me, message, renameValue, renamingId])
+  }, [load, message, renameValue, renamingId])
 
   /** 删除作业本会连带清掉其中的作业记录 */
   const removeBook = useCallback(
@@ -403,14 +408,14 @@ export default function AdminApp() {
         const json = await res.json()
         if (!res.ok) throw new Error(json.message || '删除失败')
         message.success(`已删除作业本「${book.name}」及其全部作业与错题`)
-        await load(me?.role ?? 'user')
+        await load(true)
       } catch (err) {
         message.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)
       } finally {
         setBookBusy(false)
       }
     },
-    [load, me, message],
+    [load, message],
   )
 
   const overview = useMemo(() => {
@@ -458,7 +463,7 @@ export default function AdminApp() {
     [items],
   )
 
-  /** 登录门控：确认登录态 → 登录页 → 按角色渲染 */
+  /** 渲染门控：确认登录态后，家长模式免登录直进；点「管理端」入口才弹出管理员登录页 */
   if (me === undefined) {
     return (
       <div className="login-wrap login-loading">
@@ -467,25 +472,34 @@ export default function AdminApp() {
       </div>
     )
   }
-  if (me === null) {
-    return <LoginForm onSuccess={setMe} />
+  const isAdmin = me?.role === 'admin'
+  if (showLogin && !isAdmin) {
+    return (
+      <LoginForm
+        onSuccess={(admin) => {
+          setMe(admin)
+          setShowLogin(false)
+        }}
+        onBack={() => setShowLogin(false)}
+      />
+    )
   }
 
   return (
     <div className="admin">
       <header className="admin-head">
         <div>
-          <h1>作业小管家 · 家长端</h1>
-          <p>管理员可管理作业数据与模型配置，普通用户可切换当前作业本并查看其统计</p>
+          <h1>作业小管家 · {isAdmin ? '管理端' : '家长端'}</h1>
+          <p>{isAdmin ? '管理作业本、作业数据与模型配置' : '查看孩子作业完成情况，无需登录'}</p>
         </div>
         <div className="head-side">
           <Tag color={status?.configured ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
             {status ? (status.configured ? `真实模型 · ${status.model}` : '未配置 API Key') : '检测中…'}
           </Tag>
-          <Tag color={me.role === 'admin' ? 'geekblue' : 'green'} style={{ marginInlineEnd: 0 }}>
-            {me.role === 'admin' ? `管理员 · ${me.username}` : `普通用户 · ${me.username}`}
+          <Tag color={isAdmin ? 'geekblue' : 'green'} style={{ marginInlineEnd: 0 }}>
+            {isAdmin ? `管理员 · ${me?.username}` : '家长'}
           </Tag>
-          {me.role === 'user' && (
+          {!isAdmin && (
             <Space size={4}>
               <span className="text-muted">当前作业本</span>
               <Select
@@ -501,14 +515,21 @@ export default function AdminApp() {
               />
             </Space>
           )}
-          {me.role === 'admin' && (
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load(me.role)}>
+          {isAdmin && (
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load(true)}>
               刷新数据
             </Button>
           )}
-          <Button size="small" onClick={() => void logout()}>
-            退出登录
-          </Button>
+          {isAdmin && (
+            <Button size="small" onClick={() => void logout()}>
+              退出管理端
+            </Button>
+          )}
+          {!isAdmin && (
+            <Button size="small" type="primary" ghost onClick={() => setShowLogin(true)}>
+              管理端
+            </Button>
+          )}
           <Button size="small" href="/">
             返回首页
           </Button>
@@ -519,7 +540,7 @@ export default function AdminApp() {
         <Alert type="error" showIcon style={{ marginBottom: 16 }} message={`数据加载失败：${error}`} description="请确认后端服务已启动" />
       )}
 
-      {me.role === 'user' && activeSubject && (
+      {!isAdmin && activeSubject && (
         <SubjectDetail
           subject={activeSubject}
           date={activeDate ?? undefined}
@@ -530,7 +551,7 @@ export default function AdminApp() {
         />
       )}
 
-      {me.role === 'user' && !activeSubject && activeDate && (
+      {!isAdmin && !activeSubject && activeDate && (
         <DayDetail
           date={activeDate}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
@@ -540,7 +561,7 @@ export default function AdminApp() {
         />
       )}
 
-      {me.role === 'user' && !activeSubject && !activeDate && (
+      {!isAdmin && !activeSubject && !activeDate && (
         <section className="stat-cards">
           <div className="stat-card">
             <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
@@ -567,7 +588,7 @@ export default function AdminApp() {
       )}
 
       <main className="admin-grid">
-        {me.role === 'admin' && (
+        {isAdmin && (
           <>
             <section className="panel">
               <div className="panel-head">
@@ -653,7 +674,7 @@ export default function AdminApp() {
           </>
         )}
 
-        {me.role === 'user' && !activeSubject && !activeDate && (
+        {!isAdmin && !activeSubject && !activeDate && (
           <>
             <section className="panel">
               <div className="panel-head">
@@ -701,7 +722,7 @@ export default function AdminApp() {
           </>
         )}
 
-        {me.role === 'admin' && (
+        {isAdmin && (
           <section className="panel">
             <div className="panel-head">
               <h2>模型配置</h2>
