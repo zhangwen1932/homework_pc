@@ -1,5 +1,5 @@
 import { Button, Tag } from 'antd'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ChatPanel from './ChatPanel'
 import HomeworkBoard from './HomeworkBoard'
 import { runAgent } from '../../lib/agent'
@@ -28,6 +28,8 @@ export default function HomePage() {
     },
   ])
   const [busy, setBusy] = useState(false)
+  /** 当前进行中请求的 AbortController，用于「停止」按钮中止误发的请求 */
+  const abortRef = useRef<AbortController | null>(null)
   const [mode, setMode] = useState<AgentMode>('none')
   const [modeNote, setModeNote] = useState('检测模型中…')
   const books = useBooks()
@@ -70,8 +72,10 @@ export default function HomePage() {
     async (text: string, image?: string) => {
       setMessages((prev) => [...prev, { id: uid('msg'), role: 'user', content: text, image }])
       setBusy(true)
+      const controller = new AbortController()
+      abortRef.current = controller
       try {
-        const result = await runAgent(text, { date: dateKey, bookId, bookName }, image)
+        const result = await runAgent(text, { date: dateKey, bookId, bookName }, image, controller.signal)
         console.log('result', result)
         setMessages((prev) => [
           ...prev,
@@ -82,24 +86,49 @@ export default function HomePage() {
             trace: result.trace,
             mode: result.mode,
             tone: result.tone === 'error' ? 'error' : undefined,
+            retryText: result.tone === 'error' ? text : undefined,
+            retryImage: result.tone === 'error' ? image : undefined,
           },
         ])
       } catch (error) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: uid('msg'),
-            role: 'assistant',
-            content: `出错了：${error instanceof Error ? error.message : String(error)}`,
-            tone: 'error',
-          },
-        ])
+        if (controller.signal.aborted) {
+          // 用户主动停止：不算失败，保留重试入口方便误点后一键重发
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: uid('msg'),
+              role: 'assistant',
+              content: '已停止本次请求。',
+              tone: 'normal',
+              retryText: text,
+              retryImage: image,
+            },
+          ])
+        } else {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: uid('msg'),
+              role: 'assistant',
+              content: `出错了：${error instanceof Error ? error.message : String(error)}`,
+              tone: 'error',
+              retryText: text,
+              retryImage: image,
+            },
+          ])
+        }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null
         setBusy(false)
       }
     },
     [dateKey, bookId, bookName],
   )
+
+  /** 中止当前进行中的 AI 请求（误传图片/发错内容时不必干等结果） */
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort()
+  }, [])
 
   /** 看板上的手动按钮复用同一套工具，保证两边的行为一致 */
   const handleAction = useCallback(
@@ -149,6 +178,7 @@ export default function HomePage() {
           needsSetup={mode === 'none'}
           examples={EXAMPLES}
           onSend={handleSend}
+          onStop={handleStop}
         />
         <HomeworkBoard
           dateKey={dateKey}

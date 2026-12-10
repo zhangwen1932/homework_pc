@@ -63,12 +63,13 @@ export async function getLlmStatus(force = false): Promise<LlmStatus> {
   return cachedStatus
 }
 
-/** 一次带工具定义的对话请求，由 Vite 开发服务器代理到真实模型 */
-export async function chatWithTools(messages: LlmMessage[], tools: unknown[]): Promise<LlmReply> {
+/** 一次带工具定义的对话请求，由 Vite 开发服务器代理到真实模型；signal 用于主动停止请求 */
+export async function chatWithTools(messages: LlmMessage[], tools: unknown[], signal?: AbortSignal): Promise<LlmReply> {
   const res = await fetch('/api/llm/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, tools, tool_choice: 'auto', temperature: 0.2 }),
+    signal,
   })
 
   let payload: LlmChatPayload | undefined

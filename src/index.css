@@ -149,6 +149,10 @@ body {
   color: #b42318;
 }
 
+.retry-button {
+  margin-top: 8px;
+}
+
 .bubble-meta {
   margin-top: 8px;
   font-size: 11px;

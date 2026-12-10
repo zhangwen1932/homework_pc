@@ -1,4 +1,4 @@
-import { CloseOutlined, PictureOutlined, SendOutlined } from '@ant-design/icons'
+import { CloseOutlined, PictureOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons'
 import { Alert, Button, Collapse, Image as AntImage, Input, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../../lib/image'
@@ -10,6 +10,8 @@ interface ChatPanelProps {
   needsSetup: boolean
   examples: string[]
   onSend: (text: string, image?: string) => void
+  /** 请求进行中时提供「停止」按钮，中止误发的请求 */
+  onStop?: () => void
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -50,7 +52,7 @@ function ToolTrace({ items, manual }: { items: ToolTraceItem[]; manual?: boolean
   )
 }
 
-export default function ChatPanel({ messages, busy, needsSetup, examples, onSend }: ChatPanelProps) {
+export default function ChatPanel({ messages, busy, needsSetup, examples, onSend, onStop }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [pendingImage, setPendingImage] = useState<string>()
   const listRef = useRef<HTMLDivElement>(null)
@@ -90,27 +92,41 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
       </header>
 
       <div className="chat-list" ref={listRef}>
-        {messages.map((message) => (
-          <div key={message.id} className={`bubble-row ${message.role === 'user' ? 'is-user' : 'is-agent'}`}>
-            <div className={`bubble ${message.tone === 'error' ? 'is-error' : ''}`}>
-              {message.image && (
-                <AntImage
-                  className="bubble-image"
-                  classNames={{ root: 'bubble-image-wrapper' }}
-                  src={message.image}
-                  alt="作业图片"
-                />
-              )}
-              <div className="bubble-text">{message.content}</div>
-              {message.trace && message.trace.length > 0 && (
-                <ToolTrace items={message.trace} manual={message.mode === 'manual'} />
-              )}
-              {message.role === 'assistant' && message.mode && (
-                <div className="bubble-meta">由 {MODE_LABELS[message.mode]} 处理</div>
-              )}
+        {messages.map((message) => {
+          const retryText = message.retryText
+          return (
+            <div key={message.id} className={`bubble-row ${message.role === 'user' ? 'is-user' : 'is-agent'}`}>
+              <div className={`bubble ${message.tone === 'error' ? 'is-error' : ''}`}>
+                {message.image && (
+                  <AntImage
+                    className="bubble-image"
+                    classNames={{ root: 'bubble-image-wrapper' }}
+                    src={message.image}
+                    alt="作业图片"
+                  />
+                )}
+                <div className="bubble-text">{message.content}</div>
+                {retryText !== undefined && (
+                  <Button
+                    size="small"
+                    icon={<ReloadOutlined />}
+                    className="retry-button"
+                    disabled={busy}
+                    onClick={() => onSend(retryText, message.retryImage)}
+                  >
+                    重试
+                  </Button>
+                )}
+                {message.trace && message.trace.length > 0 && (
+                  <ToolTrace items={message.trace} manual={message.mode === 'manual'} />
+                )}
+                {message.role === 'assistant' && message.mode && (
+                  <div className="bubble-meta">由 {MODE_LABELS[message.mode]} 处理</div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
         {busy && (
           <div className="bubble-row is-agent">
             <div className="bubble">
@@ -183,15 +199,21 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
           >
             传图
           </Button>
-          <Button
-            type="primary"
-            icon={<SendOutlined />}
-            iconPosition="end"
-            onClick={submit}
-            disabled={busy || (!draft.trim() && !pendingImage)}
-          >
-            发送
-          </Button>
+          {busy && onStop ? (
+            <Button danger icon={<StopOutlined />} onClick={onStop} title="停止本次 AI 请求">
+              停止
+            </Button>
+          ) : (
+            <Button
+              type="primary"
+              icon={<SendOutlined />}
+              iconPosition="end"
+              onClick={submit}
+              disabled={busy || (!draft.trim() && !pendingImage)}
+            >
+              发送
+            </Button>
+          )}
         </div>
       </div>
 

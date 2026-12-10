@@ -35,7 +35,12 @@ function systemPrompt(ctx: ToolContext): string {
   ].join('\n')
 }
 
-async function runLlmAgent(input: string, ctx: ToolContext, images?: string | string[]): Promise<AgentRunResult> {
+async function runLlmAgent(
+  input: string,
+  ctx: ToolContext,
+  images: string | string[] | undefined,
+  signal?: AbortSignal,
+): Promise<AgentRunResult> {
   /** 有图片时用多模态内容段（文字 + 图片 URL 列表，支持多张照片），其余保持纯文本 */
   const imageList = Array.isArray(images) ? images : images ? [images] : []
   const userContent: string | LlmContentPart[] = imageList.length
@@ -52,7 +57,7 @@ async function runLlmAgent(input: string, ctx: ToolContext, images?: string | st
   let lastContent = ''
 
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const reply = await chatWithTools(messages, toolSchemas)
+    const reply = await chatWithTools(messages, toolSchemas, signal)
     lastContent = reply.content || lastContent
 
     if (!reply.toolCalls.length) {
@@ -82,7 +87,12 @@ async function runLlmAgent(input: string, ctx: ToolContext, images?: string | st
 }
 
 /** 必须配置 API Key 才能使用 AI Agent；未配置或调用失败时直接给出提示，不再降级本地模拟 */
-export async function runAgent(input: string, ctx: ToolContext, images?: string | string[]): Promise<AgentRunResult> {
+export async function runAgent(
+  input: string,
+  ctx: ToolContext,
+  images?: string | string[],
+  signal?: AbortSignal,
+): Promise<AgentRunResult> {
   const status = await getLlmStatus()
 
   if (!status.configured) {
@@ -95,8 +105,10 @@ export async function runAgent(input: string, ctx: ToolContext, images?: string 
   }
 
   try {
-    return await runLlmAgent(input, ctx, images)
+    return await runLlmAgent(input, ctx, images, signal)
   } catch (error) {
+    // 用户主动停止的请求不算模型失败，向上抛出让调用方区分处理
+    if (signal?.aborted) throw error
     const reason = error instanceof Error ? error.message : String(error)
     return {
       reply: `模型调用失败：${reason}\n请检查家长端中的模型配置（API Key / 接口地址 / 模型名称）后重试。`,

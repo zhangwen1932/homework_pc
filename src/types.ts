@@ -90,6 +90,10 @@ export interface ChatMessage {
   trace?: ToolTraceItem[]
   mode?: AgentMode
   tone?: 'normal' | 'error'
+  /** 请求失败时可重试的原始指令文本 */
+  retryText?: string
+  /** 请求失败时可重试的原始图片（dataURL），重试无需重新传图 */
+  retryImage?: string
 }
 
 export interface AgentRunResult {
