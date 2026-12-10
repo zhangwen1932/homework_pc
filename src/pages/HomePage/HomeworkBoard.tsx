@@ -91,6 +91,31 @@ function RestTime({ pausedAt, pausedSeconds }: { pausedAt?: number; pausedSecond
   return <span className="card-rest">休息 {label}</span>
 }
 
+/** 顶部统计：当天全部作业的累计休息总时长，有作业休息中时实时走秒 */
+function TotalRestTime({ items }: { items: HomeworkItem[] }) {
+  const [now, setNow] = useState(() => Date.now())
+  const resting = items.some((item) => item.pausedAt !== undefined)
+  useEffect(() => {
+    if (!resting) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [resting])
+  const seconds = items.reduce(
+    (sum, item) =>
+      sum +
+      (item.pausedSeconds ?? 0) +
+      (item.pausedAt !== undefined ? Math.max(0, Math.floor((now - item.pausedAt) / 1000)) : 0),
+    0,
+  )
+  return (
+    <Statistic
+      title="休息时长"
+      value={seconds > 0 ? humanizeMinutes(Math.round(seconds / 60)) : '—'}
+      valueStyle={{ fontSize: 16, fontWeight: 700 }}
+    />
+  )
+}
+
 export default function HomeworkBoard({
   dateKey,
   items,
@@ -279,6 +304,7 @@ export default function HomeworkBoard({
           value={minutes ? humanizeMinutes(minutes) : '—'}
           valueStyle={{ fontSize: 16, fontWeight: 700 }}
         />
+        <TotalRestTime items={items} />
       </div>
       <div className="progress-row">
         <Progress percent={rate} showInfo={false} strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }} />
