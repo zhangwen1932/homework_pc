@@ -1,5 +1,5 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Spin, Statistic, Table, Tag } from 'antd'
+import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
@@ -153,10 +153,12 @@ function flattenHomework(json: { data?: HomeworkItem[] | Record<string, Homework
 
 export default function AdminApp() {
   const { message } = App.useApp()
-  /** undefined = 正在检查登录态；null = 家长模式（免登录）；admin 对象 = 已进入管理端 */
-  const [me, setMe] = useState<Me | null | undefined>(undefined)
+  /** 打开页面始终是家长模式（免登录）；点「管理端」入口并通过登录/会话检查后才进入管理端 */
+  const [me, setMe] = useState<Me | null>(null)
   /** 家长模式点「管理端」入口后弹出管理员登录页 */
   const [showLogin, setShowLogin] = useState(false)
+  /** 点「管理端」入口时检查是否已有管理员会话 */
+  const [checkingAdmin, setCheckingAdmin] = useState(false)
   const [items, setItems] = useState<HomeworkItem[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -181,7 +183,7 @@ export default function AdminApp() {
   const switchableBooks = useBooks()
   const currentBookId = useCurrentBookId()
   useEffect(() => {
-    if (me !== undefined && me?.role !== 'admin') void bookStore.refresh()
+    if (me?.role !== 'admin') void bookStore.refresh()
   }, [me])
 
   /** 学科详情页：家长从学科分布或当日详情点「详情」进入，null 为非学科视图 */
@@ -191,7 +193,7 @@ export default function AdminApp() {
 
   /** 家长模式（免登录）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
   useEffect(() => {
-    if (me === undefined || me?.role === 'admin' || !currentBookId) return
+    if (me?.role === 'admin' || !currentBookId) return
     fetch(`${API_BASE}/api/homework?bookId=${encodeURIComponent(currentBookId)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('接口请求失败')
@@ -231,25 +233,29 @@ export default function AdminApp() {
     }
   }, [])
 
-  /** 进入页面先确认登录态 */
   useEffect(() => {
-    fetch(`${API_BASE}/api/auth/me`, { credentials: 'include' })
-      .then(async (res) => {
-        if (!res.ok) {
-          setMe(null)
-          return
-        }
-        const json = await res.json()
-        setMe({ username: json.username, role: json.role })
-      })
-      .catch(() => setMe(null))
-  }, [])
-
-  useEffect(() => {
-    /** 家长模式（me 为 null）也要执行：拉取模型状态并置 loaded，否则表格一直转圈 */
-    if (me === undefined) return
     void load(me?.role === 'admin')
   }, [me, load])
+
+  /** 点「管理端」入口：已有管理员会话直接进，否则弹出登录页（进入页面时始终是家长模式） */
+  const enterAdmin = useCallback(async () => {
+    setCheckingAdmin(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/me`, { credentials: 'include' })
+      if (res.ok) {
+        const json = (await res.json()) as { username?: string; role?: Me['role'] }
+        if (json.username && json.role === 'admin') {
+          setMe({ username: json.username, role: json.role })
+          return
+        }
+      }
+    } catch {
+      // 请求失败按未登录处理，走登录页
+    } finally {
+      setCheckingAdmin(false)
+    }
+    setShowLogin(true)
+  }, [])
 
   /** 退出管理端：清掉管理员会话，回到免登录的家长模式 */
   const logout = useCallback(async () => {
@@ -463,15 +469,7 @@ export default function AdminApp() {
     [items],
   )
 
-  /** 渲染门控：确认登录态后，家长模式免登录直进；点「管理端」入口才弹出管理员登录页 */
-  if (me === undefined) {
-    return (
-      <div className="login-wrap login-loading">
-        <Spin />
-        <span>正在检查登录状态…</span>
-      </div>
-    )
-  }
+  /** 渲染门控：默认家长模式免登录直进；点「管理端」入口并登录成功后才显示管理端 */
   const isAdmin = me?.role === 'admin'
   if (showLogin && !isAdmin) {
     return (
@@ -526,7 +524,7 @@ export default function AdminApp() {
             </Button>
           )}
           {!isAdmin && (
-            <Button size="small" type="primary" ghost onClick={() => setShowLogin(true)}>
+            <Button size="small" type="primary" ghost loading={checkingAdmin} onClick={() => void enterAdmin()}>
               管理端
             </Button>
           )}
