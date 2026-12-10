@@ -1,4 +1,4 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { BookOutlined, CalendarOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -7,7 +7,11 @@ import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
 import DayDetail from './DayDetail'
+import MistakeBook from './MistakeBook'
 import SubjectDetail from './SubjectDetail'
+
+/** 家长模式右侧菜单的视图 */
+type ParentView = 'overview' | 'mistakes'
 
 /** 开发期直连后端(5173 → 3001，后端已开 CORS)；生产环境同源部署走相对路径 */
 const API_BASE = import.meta.env.DEV ? 'http://localhost:3001' : ''
@@ -190,6 +194,9 @@ export default function AdminApp() {
   const [activeSubject, setActiveSubject] = useState<string | null>(null)
   /** 当日详情页：家长从每日概览点「详情」进入，null 为列表视图 */
   const [activeDate, setActiveDate] = useState<string | null>(null)
+
+  /** 家长模式右侧菜单当前视图（每日概览 / 错题本） */
+  const [parentView, setParentView] = useState<ParentView>('overview')
 
   /** 家长模式（免登录）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
   useEffect(() => {
@@ -560,29 +567,104 @@ export default function AdminApp() {
       )}
 
       {!isAdmin && !activeSubject && !activeDate && (
-        <section className="stat-cards">
-          <div className="stat-card">
-            <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
+        <div className="parent-layout">
+          <nav className="parent-menu" aria-label="家长端视图菜单">
+            <button
+              type="button"
+              className={parentView === 'overview' ? 'parent-menu-item active' : 'parent-menu-item'}
+              onClick={() => setParentView('overview')}
+            >
+              <CalendarOutlined />
+              <span>每日概览</span>
+            </button>
+            <button
+              type="button"
+              className={parentView === 'mistakes' ? 'parent-menu-item active' : 'parent-menu-item'}
+              onClick={() => setParentView('mistakes')}
+            >
+              <BookOutlined />
+              <span>错题本</span>
+            </button>
+          </nav>
+
+          <div className="parent-main">
+            {parentView === 'overview' ? (
+              <>
+                <section className="stat-cards">
+                  <div className="stat-card">
+                    <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
+                  </div>
+                  <div className="stat-card">
+                    <Statistic title="覆盖天数" value={overview.days} valueStyle={{ fontSize: 22 }} />
+                  </div>
+                  <div className="stat-card">
+                    <Statistic title="总体完成率" value={overview.doneRate} suffix="%" valueStyle={{ fontSize: 22 }} />
+                  </div>
+                  <div className="stat-card">
+                    <Statistic title="已完成" value={overview.done} valueStyle={{ fontSize: 22 }} />
+                  </div>
+                  <div className="stat-card">
+                    <Statistic title="待办" value={overview.todo} valueStyle={{ fontSize: 22 }} />
+                  </div>
+                  <div className="stat-card">
+                    <Statistic title="累计实际用时" value={formatMinutes(overview.minutes)} valueStyle={{ fontSize: 22 }} />
+                  </div>
+                </section>
+
+                <main className="admin-grid">
+                  <section className="panel">
+                    <div className="panel-head">
+                      <h2>每日概览</h2>
+                      <p className="panel-sub">当前作业本按日期统计作业完成情况，点「详情」查看当天各科情况</p>
+                    </div>
+                    <Table<DailyRow>
+                      size="small"
+                      rowKey="date"
+                      columns={buildDailyColumns((date) => setActiveDate(date))}
+                      dataSource={dailyRows}
+                      loading={!loaded}
+                      pagination={false}
+                      className="panel-table"
+                    />
+                  </section>
+
+                  <section className="panel">
+                    <div className="panel-head">
+                      <h2>学科分布</h2>
+                      <p className="panel-sub">当前作业本各学科任务量与用时</p>
+                    </div>
+                    <div className="subject-list">
+                      {subjectRows.map((row) => {
+                        const percent = overview.total ? Math.round((row.total / overview.total) * 100) : 0
+                        return (
+                          <div key={row.subject} className="subject-row">
+                            <div className="subject-row-head">
+                              <strong>{row.subject}</strong>
+                              <span>
+                                {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
+                              </span>
+                            </div>
+                            <Progress
+                              percent={percent}
+                              size="small"
+                              strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
+                            />
+                          </div>
+                        )
+                      })}
+                      {loaded && !subjectRows.length && <Alert type="info" showIcon={false} message="暂无数据" />}
+                    </div>
+                  </section>
+                </main>
+              </>
+            ) : (
+              <MistakeBook
+                bookId={currentBookId ?? ''}
+                bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
+              />
+            )}
           </div>
-          <div className="stat-card">
-            <Statistic title="覆盖天数" value={overview.days} valueStyle={{ fontSize: 22 }} />
-          </div>
-          <div className="stat-card">
-            <Statistic title="总体完成率" value={overview.doneRate} suffix="%" valueStyle={{ fontSize: 22 }} />
-          </div>
-          <div className="stat-card">
-            <Statistic title="已完成" value={overview.done} valueStyle={{ fontSize: 22 }} />
-          </div>
-          <div className="stat-card">
-            <Statistic title="进行中" value={overview.doing} valueStyle={{ fontSize: 22 }} />
-          </div>
-          <div className="stat-card">
-            <Statistic title="待办" value={overview.todo} valueStyle={{ fontSize: 22 }} />
-          </div>
-          <div className="stat-card">
-            <Statistic title="累计实际用时" value={formatMinutes(overview.minutes)} valueStyle={{ fontSize: 22 }} />
-          </div>
-        </section>
+        </div>
       )}
 
       <main className="admin-grid">
@@ -668,54 +750,6 @@ export default function AdminApp() {
                 pagination={false}
                 className="panel-table"
               />
-            </section>
-          </>
-        )}
-
-        {!isAdmin && !activeSubject && !activeDate && (
-          <>
-            <section className="panel">
-              <div className="panel-head">
-                <h2>每日概览</h2>
-                <p className="panel-sub">当前作业本按日期统计作业完成情况，点「详情」查看当天各科情况</p>
-              </div>
-              <Table<DailyRow>
-                size="small"
-                rowKey="date"
-                columns={buildDailyColumns((date) => setActiveDate(date))}
-                dataSource={dailyRows}
-                loading={!loaded}
-                pagination={false}
-                className="panel-table"
-              />
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <h2>学科分布</h2>
-              <p className="panel-sub">当前作业本各学科任务量与用时</p>
-            </div>
-            <div className="subject-list">
-              {subjectRows.map((row) => {
-                const percent = overview.total ? Math.round((row.total / overview.total) * 100) : 0
-                return (
-                  <div key={row.subject} className="subject-row">
-                    <div className="subject-row-head">
-                      <strong>{row.subject}</strong>
-                      <span>
-                        {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
-                      </span>
-                    </div>
-                    <Progress
-                      percent={percent}
-                      size="small"
-                      strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
-                    />
-                  </div>
-                )
-              })}
-              {loaded && !subjectRows.length && <Alert type="info" showIcon={false} message="暂无数据" />}
-              </div>
             </section>
           </>
         )}
