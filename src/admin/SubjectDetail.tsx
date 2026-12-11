@@ -32,6 +32,8 @@ interface SubjectDetailProps {
   items: HomeworkItem[]
   /** 切换某条记录的家长核对状态 */
   onToggleVerified: (item: HomeworkItem) => void
+  /** 切换某条记录的「需跟进」标记 */
+  onToggleFollowUp: (item: HomeworkItem) => void
   onBack: () => void
 }
 
@@ -41,9 +43,10 @@ function formatClock(ts: number) {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** 作业记录列定义（核对列依赖切换回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
+/** 作业记录列定义（核对/跟进列依赖切换回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
 function buildColumns(
   onToggleVerified: (item: HomeworkItem) => void,
+  onToggleFollowUp: (item: HomeworkItem) => void,
   showDateColumn: boolean,
 ): TableProps<HomeworkItem>['columns'] {
   return [
@@ -54,7 +57,10 @@ function buildColumns(
     className: 'cell-title',
     render: (_, item) => (
       <div className="subject-item-cell">
-        <div className="subject-item-title">{item.title}</div>
+        <div className="subject-item-title">
+          {item.title}
+          {item.followUpAt && <Tag color="red" className="followup-tag">需跟进</Tag>}
+        </div>
         {item.note && <div className="subject-item-note">{item.note}</div>}
         {item.images?.length ? (
           <div className="subject-item-images">
@@ -123,11 +129,29 @@ function buildColumns(
       </span>
     ),
   },
+  {
+    title: '跟进',
+    dataIndex: 'followUpAt',
+    width: 120,
+    render: (_, item) => (
+      <Button size="small" type="link" danger={!!item.followUpAt} onClick={() => onToggleFollowUp(item)}>
+        {item.followUpAt ? '取消跟进' : '标记跟进'}
+      </Button>
+    ),
+  },
   ]
 }
 
 /** 家长端学科详情页：展示某本作业本某个学科（可限定某天）的作业内容、完成情况、用时与错题本 */
-export default function SubjectDetail({ subject, date, bookName, items, onToggleVerified, onBack }: SubjectDetailProps) {
+export default function SubjectDetail({
+  subject,
+  date,
+  bookName,
+  items,
+  onToggleVerified,
+  onToggleFollowUp,
+  onBack,
+}: SubjectDetailProps) {
   const currentBookId = useCurrentBookId()
   const sorted = useMemo(
     () => [...items].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
@@ -198,7 +222,7 @@ export default function SubjectDetail({ subject, date, bookName, items, onToggle
         <Table<HomeworkItem>
           size="small"
           rowKey="id"
-          columns={buildColumns(onToggleVerified, !date)}
+          columns={buildColumns(onToggleVerified, onToggleFollowUp, !date)}
           dataSource={sorted}
           pagination={false}
           className="panel-table"

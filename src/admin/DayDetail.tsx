@@ -23,6 +23,8 @@ interface DaySubjectRow {
   doing: number
   todo: number
   minutes: number
+  /** 当天需跟进的作业标题列表 */
+  followUps: string[]
 }
 
 /** 家长端当日详情页：展示某天各学科的作业完成情况，可再进入单科作业详情页 */
@@ -61,6 +63,7 @@ export default function DayDetail({ date, bookName, items, onSelectSubject, onBa
           doing,
           todo: list.length - done - doing,
           minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+          followUps: list.filter((item) => item.followUpAt).map((item) => item.title),
         }
       })
       .sort((a, b) => b.total - a.total)
@@ -126,6 +129,12 @@ export default function DayDetail({ date, bookName, items, onSelectSubject, onBa
                   </span>
                 </div>
                 <Progress percent={percent} size="small" strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }} />
+                {row.followUps.length > 0 && (
+                  <div className="subject-row-followups">
+                    <span className="subject-row-followups-label">需跟进</span>
+                    {row.followUps.join('、')}
+                  </div>
+                )}
               </div>
             )
           })}

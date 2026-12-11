@@ -34,6 +34,8 @@ export interface HomeworkItem {
   images?: string[]
   /** 家长核对时间（毫秒时间戳），undefined 表示未核对 */
   verifiedAt?: number
+  /** 家长标记需后期跟进的时间（毫秒时间戳），undefined 表示未标记 */
+  followUpAt?: number
   /** AI 点评评语（详情页「AI 点评」上传照片后由 AI 识别写入） */
   feedback?: string
   /** AI 点评给出的优化空间：具体可操作的改进建议 */

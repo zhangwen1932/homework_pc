@@ -143,6 +143,53 @@ body {
   white-space: nowrap;
 }
 
+/* 每日概览「未核对」列：有待核对的数字橙色提醒 */
+.cell-unverified {
+  color: #ea580c;
+  font-weight: 700;
+}
+
+/* 每日概览日期单元格 + 跟进红点 */
+.date-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
+  cursor: help;
+}
+
+/* 当日详情：学科行下需跟进作业标注 */
+.subject-row-followups {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  font-size: 13px;
+}
+
+.subject-row-followups-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 学科详情作业内容旁的「需跟进」标签 */
+.followup-tag {
+  margin-inline-start: 8px;
+  margin-inline-end: 0;
+}
+
 /* ---------- 学科分布 ---------- */
 
 .subject-list {

@@ -269,6 +269,11 @@ export function homeworkRouter() {
       changes.verifiedAt = body.verified ? now : undefined
     }
 
+    /** 跟进标记：followUp 为 true 记录标记时间，false 取消标记 */
+    if (typeof body.followUp === 'boolean') {
+      changes.followUpAt = body.followUp ? now : undefined
+    }
+
     /** AI 点评：评语 / 优化空间；写入时自动记录点评时间，传空字符串清空 */
     const feedback = typeof body.feedback === 'string' ? body.feedback.trim() : undefined
     const feedbackSuggestion = typeof body.feedbackSuggestion === 'string' ? body.feedbackSuggestion.trim() : undefined

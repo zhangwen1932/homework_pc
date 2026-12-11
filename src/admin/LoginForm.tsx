@@ -43,7 +43,6 @@ export default function LoginForm({ onSuccess, onBack }: { onSuccess: (me: Me) =
     <div className="login-wrap">
       <div className="login-card">
         <h1>作业小管家 · 管理端</h1>
-        <p className="login-sub">家长端无需登录，此处仅供管理员配置使用</p>
         <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={(values) => void submit(values)}>
           <Form.Item label="用户名" name="username" rules={[{ required: true, message: '请输入用户名' }]}>
             <Input prefix={<UserOutlined />} placeholder="admin" autoFocus />

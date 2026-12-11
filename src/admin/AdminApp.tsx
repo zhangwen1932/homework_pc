@@ -50,6 +50,9 @@ interface DailyRow {
   done: number
   doing: number
   todo: number
+  unverified: number
+  /** 需跟进的作业条数，大于 0 时日期显示红点 */
+  followUps: number
   minutes: number
   doneRate: number
 }
@@ -93,11 +96,28 @@ function groupBy(items: HomeworkItem[], key: (item: HomeworkItem) => string) {
 
 function buildDailyColumns(onOpenDate: (date: string) => void): TableProps<DailyRow>['columns'] {
   return [
-    { title: '日期', dataIndex: 'date' },
+    {
+      title: '日期',
+      dataIndex: 'date',
+      render: (_, row) => (
+        <span className="date-cell">
+          {row.date}
+          {row.followUps > 0 && (
+            <span className="date-dot" title={`当天有 ${row.followUps} 项作业需跟进`} />
+          )}
+        </span>
+      ),
+    },
     { title: '总数', dataIndex: 'total' },
     { title: '完成', dataIndex: 'done' },
     { title: '进行中', dataIndex: 'doing' },
     { title: '待办', dataIndex: 'todo' },
+    {
+      title: '未核对',
+      dataIndex: 'unverified',
+      render: (_, row) =>
+        row.unverified > 0 ? <span className="cell-unverified">{row.unverified}</span> : row.unverified,
+    },
     {
       title: '完成率',
       dataIndex: 'doneRate',
@@ -293,6 +313,24 @@ export default function AdminApp() {
     }
   }
 
+  /** 跟进标记：切换某条记录的「需跟进」状态（详情页作业记录表「跟进」按钮） */
+  const toggleFollowUp = async (item: HomeworkItem) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/homework/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ followUp: !item.followUpAt }),
+      })
+      if (!res.ok) throw new Error('接口请求失败')
+      const json = (await res.json()) as { item?: HomeworkItem }
+      if (!json.item) throw new Error('返回数据异常')
+      setItems((prev) => prev.map((it) => (it.id === item.id ? json.item! : it)))
+      message.success(json.item.followUpAt ? '已标记为需跟进' : '已取消跟进标记')
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   /** 表单未被动过时跟随数据库配置刷新，避免覆盖用户正在编辑的内容 */
   useEffect(() => {
     if (!config || formTouched) return
@@ -451,6 +489,8 @@ export default function AdminApp() {
           return {
             date,
             ...s,
+            unverified: list.filter((item) => !item.verifiedAt).length,
+            followUps: list.filter((item) => item.followUpAt).length,
             minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
             doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
           }
@@ -495,7 +535,6 @@ export default function AdminApp() {
       <header className="admin-head">
         <div>
           <h1>作业小管家 · {isAdmin ? '管理端' : '家长端'}</h1>
-          <p>{isAdmin ? '管理作业本、作业数据与模型配置' : '查看孩子作业完成情况，无需登录'}</p>
         </div>
         <div className="head-side">
           <Tag color={status?.configured ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
@@ -552,6 +591,7 @@ export default function AdminApp() {
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
           items={items.filter((item) => item.subject === activeSubject && (!activeDate || item.date === activeDate))}
           onToggleVerified={toggleVerified}
+          onToggleFollowUp={toggleFollowUp}
           onBack={() => setActiveSubject(null)}
         />
       )}

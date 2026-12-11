@@ -95,6 +95,11 @@ if (!homeworkColumns.includes('verified_at')) {
   db.exec('ALTER TABLE homework ADD COLUMN verified_at INTEGER')
 }
 
+/** 旧库迁移：homework 表补跟进标记列（毫秒时间戳，家长标记需后期跟进；NULL 表示未标记） */
+if (!homeworkColumns.includes('follow_up_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN follow_up_at INTEGER')
+}
+
 /** 旧库迁移：homework 表补 AI 点评列（评语 / 优化空间 / 点评时间，看板「当天作业情况」上传照片后由 AI 写入） */
 if (!homeworkColumns.includes('feedback')) {
   db.exec('ALTER TABLE homework ADD COLUMN feedback TEXT')
@@ -175,6 +180,7 @@ function toItem(row) {
     note: row.note ?? undefined,
     images: parseImageColumn(row.images),
     verifiedAt: row.verified_at ?? undefined,
+    followUpAt: row.follow_up_at ?? undefined,
     reviewImages: parseImageColumn(row.review_images),
     feedback: row.feedback ?? undefined,
     feedbackSuggestion: row.feedback_suggestion ?? undefined,
@@ -213,6 +219,7 @@ const PATCHABLE = {
   images: 'images',
   reviewImages: 'review_images',
   verifiedAt: 'verified_at',
+  followUpAt: 'follow_up_at',
   feedback: 'feedback',
   feedbackSuggestion: 'feedback_suggestion',
   feedbackAt: 'feedback_at',
