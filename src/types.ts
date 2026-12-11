@@ -12,8 +12,10 @@ export interface HomeworkItem {
   id: string
   /** 归属的作业本 id */
   bookId?: string
-  /** 归属日期，格式 YYYY-MM-DD */
+  /** 布置日期（主日期），格式 YYYY-MM-DD */
   date: string
+  /** 跨天扩展日期（不含 date）：周末作业等同一份作业要安排到多天完成时使用 */
+  dates?: string[]
   subject: string
   title: string
   status: HomeworkStatus
@@ -46,6 +48,11 @@ export interface HomeworkItem {
   reviewImages?: string[]
   createdAt: number
   updatedAt: number
+}
+
+/** 作业的归属日期全集：布置日 + 跨天扩展日期，去重升序；看板/日历/统计都按它命中 */
+export function homeworkDates(item: Pick<HomeworkItem, 'date' | 'dates'>): string[] {
+  return [...new Set([item.date, ...(item.dates ?? [])])].sort()
 }
 
 /** 错题类型：word=易错词（语文/英语） problem=易错题（数学等） */

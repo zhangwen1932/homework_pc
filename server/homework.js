@@ -21,6 +21,17 @@ function normalizeImages(input, max = 9) {
   return list.length ? list : undefined
 }
 
+/**
+ * 跨天日期（周末作业等同一份作业安排到多天做）：
+ * 仅保留 YYYY-MM-DD 字符串，去重升序并剔除与主日期 date 相同的项；
+ * 空列表返回 undefined（即清空，作业只归属布置日）。
+ */
+function normalizeDates(input, date) {
+  if (!Array.isArray(input)) return undefined
+  const list = [...new Set(input.filter((s) => typeof s === 'string' && DATE_RE.test(s) && s !== date))].sort()
+  return list.length ? list : undefined
+}
+
 /** 校验 bookId：存在返回作业本，否则返回 undefined */
 function findBook(bookId) {
   return typeof bookId === 'string' && bookId ? bookStore.findById(bookId) : undefined
@@ -179,10 +190,11 @@ export function homeworkRouter() {
     }
     const status = typeof body.status === 'string' && STATUSES.has(body.status) ? body.status : 'todo'
     const now = Date.now()
+    const date = resolveDate(body.date)
     const item = {
       id: uid('hw'),
       bookId: book.id,
-      date: resolveDate(body.date),
+      date,
       subject,
       title,
       status,
@@ -190,6 +202,7 @@ export function homeworkRouter() {
       actualMinutes: finiteMinutes(body.actualMinutes),
       note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
       images: normalizeImages(body.images),
+      dates: normalizeDates(body.dates, date),
       createdAt: now,
       updatedAt: now,
     }
@@ -219,6 +232,8 @@ export function homeworkRouter() {
     if (body.actualMinutes !== undefined) changes.actualMinutes = finiteMinutes(body.actualMinutes)
     if (typeof body.note === 'string') changes.note = body.note.trim() || undefined
     if (typeof body.date === 'string' && DATE_RE.test(body.date)) changes.date = body.date
+    /** dates（跨天日期）传 null 或空数组表示清空，作业只归属布置日 */
+    if (body.dates !== undefined) changes.dates = normalizeDates(body.dates, changes.date ?? existing.date)
     /** images 传 null 或空数组表示清空图片 */
     if (body.images !== undefined) changes.images = normalizeImages(body.images)
     /** reviewImages（AI 点评照片）传 null 或空数组表示清空，上限 36 张 */

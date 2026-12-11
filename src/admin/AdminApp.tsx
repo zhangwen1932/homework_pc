@@ -3,7 +3,7 @@ import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, S
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
-import type { HomeworkBook, HomeworkItem, HomeworkStatus } from '../types'
+import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
 import DayDetail from './DayDetail'
@@ -170,9 +170,10 @@ const recentColumns: TableProps<RecentRow>['columns'] = [
   { title: '记录时间', dataIndex: 'createdAt', render: (createdAt: number) => formatTime(createdAt) },
 ]
 
-/** 不带 date 时接口返回按日期分组的对象，这里摊平成列表 */
+/** 不带 date 时接口返回按日期分组的对象，跨天作业会在多个日期下重复出现，这里摊平并按 id 去重 */
 function flattenHomework(json: { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }) {
-  return Array.isArray(json.data) ? json.data : Object.values(json.data ?? {}).flat()
+  const list = Array.isArray(json.data) ? json.data : Object.values(json.data ?? {}).flat()
+  return [...new Map(list.map((item) => [item.id, item])).values()]
 }
 
 export default function AdminApp() {
@@ -474,29 +475,37 @@ export default function AdminApp() {
     const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
     return {
       ...s,
-      days: new Set(items.map((item) => item.date)).size,
+      /** 跨天作业的每个归属日期都算一天 */
+      days: new Set(items.flatMap((item) => homeworkDates(item))).size,
       minutes,
       doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
     }
   }, [items])
 
-  const dailyRows = useMemo<DailyRow[]>(
-    () =>
-      [...groupBy(items, (item) => item.date).entries()]
-        .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-        .map(([date, list]) => {
-          const s = summarize(list)
-          return {
-            date,
-            ...s,
-            unverified: list.filter((item) => !item.verifiedAt).length,
-            followUps: list.filter((item) => item.followUpAt).length,
-            minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
-            doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
-          }
-        }),
-    [items],
-  )
+  const dailyRows = useMemo<DailyRow[]>(() => {
+    /** 按归属日期分组：跨天作业（周末作业等）计入它安排的每一天 */
+    const byDate = new Map<string, HomeworkItem[]>()
+    for (const item of items) {
+      for (const date of homeworkDates(item)) {
+        const list = byDate.get(date)
+        if (list) list.push(item)
+        else byDate.set(date, [item])
+      }
+    }
+    return [...byDate.entries()]
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .map(([date, list]) => {
+        const s = summarize(list)
+        return {
+          date,
+          ...s,
+          unverified: list.filter((item) => !item.verifiedAt).length,
+          followUps: list.filter((item) => item.followUpAt).length,
+          minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+          doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
+        }
+      })
+  }, [items])
 
   const subjectRows = useMemo<SubjectRow[]>(
     () =>
@@ -589,7 +598,10 @@ export default function AdminApp() {
           subject={activeSubject}
           date={activeDate ?? undefined}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
-          items={items.filter((item) => item.subject === activeSubject && (!activeDate || item.date === activeDate))}
+          items={items.filter(
+            (item) =>
+              item.subject === activeSubject && (!activeDate || homeworkDates(item).includes(activeDate)),
+          )}
           onToggleVerified={toggleVerified}
           onToggleFollowUp={toggleFollowUp}
           onBack={() => setActiveSubject(null)}
@@ -600,7 +612,7 @@ export default function AdminApp() {
         <DayDetail
           date={activeDate}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
-          items={items.filter((item) => item.date === activeDate)}
+          items={items.filter((item) => homeworkDates(item).includes(activeDate))}
           onSelectSubject={(subject) => setActiveSubject(subject)}
           onBack={() => setActiveDate(null)}
         />

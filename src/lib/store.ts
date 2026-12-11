@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { HomeworkBook, HomeworkItem, MistakeItem } from '../types'
+import { homeworkDates } from '../types'
 
 type HomeworkDB = Record<string, HomeworkItem[]>
 
@@ -140,7 +141,8 @@ export const homeworkStore = {
   /** 按作业 id 从后端拉取单条（详情页直达/刷新时缓存为空用），并刷新其归属日期的缓存 */
   async refreshById(id: string): Promise<HomeworkItem> {
     const { item } = await request<{ item: HomeworkItem }>(`/api/homework/${id}`)
-    await homeworkStore.refreshDate(item.bookId ?? '', item.date)
+    const bookId = item.bookId ?? ''
+    await Promise.all(homeworkDates(item).map((date) => homeworkStore.refreshDate(bookId, date)))
     return item
   },
 
@@ -174,7 +176,8 @@ export const homeworkStore = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
-    await homeworkStore.refreshDate(item.bookId ?? payload.bookId, item.date)
+    const bookId = item.bookId ?? payload.bookId
+    await Promise.all(homeworkDates(item).map((date) => homeworkStore.refreshDate(bookId, date)))
     void homeworkStore.refreshDateCounts(payload.bookId)
     return item
   },
@@ -188,12 +191,15 @@ export const homeworkStore = {
       images?: string[] | null
     },
   ): Promise<HomeworkItem> {
+    // 跨天作业：date/dates 可能被改掉，改动前的旧归属日期缓存也要刷新，避免残留旧数据
+    const before = homeworkStore.getById(id)
     const { item } = await request<{ item: HomeworkItem }>(
       `/api/homework/${id}`,
       { method: 'PATCH', body: JSON.stringify(changes) },
     )
     const bookId = item.bookId ?? ''
-    await homeworkStore.refreshDate(bookId, item.date)
+    await Promise.all(homeworkDates(item).map((date) => homeworkStore.refreshDate(bookId, date)))
+    if (before) await Promise.all(homeworkDates(before).map((date) => homeworkStore.refreshDate(bookId, date)))
     void homeworkStore.refreshDateCounts(bookId)
     return item
   },
@@ -203,7 +209,7 @@ export const homeworkStore = {
       method: 'DELETE',
     })
     const bookId = removed.bookId ?? ''
-    await homeworkStore.refreshDate(bookId, removed.date)
+    await Promise.all(homeworkDates(removed).map((date) => homeworkStore.refreshDate(bookId, date)))
     void homeworkStore.refreshDateCounts(bookId)
     return removed
   },

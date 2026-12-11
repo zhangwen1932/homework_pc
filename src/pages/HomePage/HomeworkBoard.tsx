@@ -1,4 +1,4 @@
-import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DoubleRightOutlined, EditOutlined } from '@ant-design/icons'
 import {
   Badge,
   Button,
@@ -6,6 +6,8 @@ import {
   DatePicker,
   Empty,
   Image as AntImage,
+  message,
+  Modal,
   Popconfirm,
   Progress,
   Select,
@@ -13,13 +15,13 @@ import {
   Tabs,
   Tag,
 } from 'antd'
-import dayjs from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
 import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useHomeworkDates, useHomeworkVersion } from '../../lib/store'
 import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
-import type { HomeworkItem } from '../../types'
+import { homeworkDates, type HomeworkItem } from '../../types'
 
 interface HomeworkBoardProps {
   dateKey: string
@@ -91,6 +93,18 @@ function RestTime({ pausedAt, pausedSeconds }: { pausedAt?: number; pausedSecond
   return <span className="card-rest">休息 {label}</span>
 }
 
+/** 跨天标识：作业归属多天时显示日期列表（周末作业周五布置、周六日继续做的场景） */
+function CrossDayTag({ item }: { item: HomeworkItem }) {
+  const dates = homeworkDates(item)
+  if (dates.length <= 1) return null
+  const label = dates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join('·')
+  return (
+    <Tag color="purple" title={`这份作业安排在 ${dates.join('、')} 完成，哪天做完都算`}>
+      {label}
+    </Tag>
+  )
+}
+
 /** 顶部统计：当天全部作业的累计休息总时长，有作业休息中时实时走秒 */
 function TotalRestTime({ items }: { items: HomeworkItem[] }) {
   const [now, setNow] = useState(() => Date.now())
@@ -134,6 +148,38 @@ export default function HomeworkBoard({
   const books = useBooks()
   const currentBookId = useCurrentBookId()
   const currentBook = books.find((book) => book.id === currentBookId)
+
+  /** 当天未完成的作业（一键顺延的对象） */
+  const pendingItems = items.filter((item) => item.status !== 'done')
+
+  /** 一键顺延弹窗：把当天未完成的作业都挂到目标日期（周五布置周末作业、周六日接着做的场景） */
+  const [postponeOpen, setPostponeOpen] = useState(false)
+  const [postponeTarget, setPostponeTarget] = useState<Dayjs | null>(null)
+  const [postponing, setPostponing] = useState(false)
+
+  const openPostpone = () => {
+    setPostponeTarget(dayjs(dateKey).add(1, 'day'))
+    setPostponeOpen(true)
+  }
+
+  /** 确认顺延：把目标日期并进每条未完成作业的跨天日期，作业会同时出现在这些天里 */
+  const handlePostpone = async () => {
+    const target = postponeTarget?.format('YYYY-MM-DD')
+    if (!target || !currentBookId) return
+    setPostponing(true)
+    try {
+      for (const item of pendingItems) {
+        const dates = [...new Set([...(item.dates ?? []), target])].filter((d) => d !== item.date).sort()
+        await homeworkStore.patch(item.id, { dates })
+      }
+      message.success(`已把 ${pendingItems.length} 项未完成作业顺延到 ${target}`)
+      setPostponeOpen(false)
+    } catch (error) {
+      message.error(`顺延失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setPostponing(false)
+    }
+  }
 
   /** 全本子范围内唯一进行中的作业（可能是别的日期开始的），用于顶部横幅展示 */
   const [doingItem, setDoingItem] = useState<HomeworkItem | null>(null)
@@ -388,6 +434,7 @@ export default function HomeworkBoard({
                     ) : null}
                     <div className="card-meta">
                       <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                      <CrossDayTag item={item} />
                       {item.feedbackAt ? (
                         <Tag className="feedback-tag" color="orange" title="查看 AI 评语" onClick={() => navigate(paths.homeworkDetail(item.id))}>
                           AI 评语
@@ -410,6 +457,18 @@ export default function HomeworkBoard({
         <span className="board-foot-pending">
           今日待完成 <strong>{items.length - done}</strong> 项
         </span>
+        {pendingItems.length > 0 && (
+          <Button
+            size="small"
+            color="purple"
+            variant="solid"
+            icon={<DoubleRightOutlined />}
+            disabled={!currentBookId}
+            onClick={openPostpone}
+          >
+            一键顺延未完成
+          </Button>
+        )}
         {dateKey !== todayKey() && (
           <Button size="small" onClick={onToday}>
             回到今天
@@ -428,6 +487,27 @@ export default function HomeworkBoard({
           </Button>
         </Popconfirm>
       </footer>
+
+      <Modal
+        title="顺延未完成作业"
+        open={postponeOpen}
+        okText="顺延"
+        cancelText="取消"
+        confirmLoading={postponing}
+        onOk={() => void handlePostpone()}
+        onCancel={() => setPostponeOpen(false)}
+      >
+        <p style={{ marginBottom: 12 }}>
+          把当天 <strong>{pendingItems.length}</strong> 项未完成的作业加到目标日期，这些作业会同时出现在两天里，哪天做完都算完成。
+        </p>
+        <DatePicker
+          style={{ width: '100%' }}
+          value={postponeTarget}
+          allowClear={false}
+          disabledDate={(current) => current.format('YYYY-MM-DD') === dateKey}
+          onChange={(date) => setPostponeTarget(date)}
+        />
+      </Modal>
     </section>
   )
 }

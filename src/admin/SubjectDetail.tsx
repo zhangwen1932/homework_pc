@@ -4,7 +4,7 @@ import type { TableProps } from 'antd'
 import { useMemo } from 'react'
 import { humanizeMinutes } from '../lib/date'
 import { useCurrentBookId } from '../lib/store'
-import type { HomeworkItem, HomeworkStatus } from '../types'
+import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../types'
 import MistakePanel from './MistakePanel'
 
 const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
@@ -161,7 +161,7 @@ export default function SubjectDetail({
     const done = items.filter((item) => item.status === 'done').length
     const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
     const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
-    const days = new Set(items.map((item) => item.date)).size
+    const days = new Set(items.flatMap((item) => homeworkDates(item))).size
     return {
       total: items.length,
       done,

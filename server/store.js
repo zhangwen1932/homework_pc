@@ -124,6 +124,11 @@ if (!homeworkColumns.includes('paused_seconds')) {
   db.exec('ALTER TABLE homework ADD COLUMN paused_seconds INTEGER')
 }
 
+/** 旧库迁移：homework 表补跨天日期列（JSON 数组，不含主日期 date；周末作业等同一份作业安排到多天） */
+if (!homeworkColumns.includes('dates')) {
+  db.exec('ALTER TABLE homework ADD COLUMN dates TEXT')
+}
+
 /** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
 function ensureDefaultBook() {
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
@@ -168,6 +173,7 @@ function toItem(row) {
     id: row.id,
     bookId: row.book_id ?? undefined,
     date: row.date,
+    dates: parseImageColumn(row.dates),
     subject: row.subject,
     title: row.title,
     status: row.status,
@@ -191,21 +197,24 @@ function toItem(row) {
 }
 
 const insertStmt = db.prepare(
-  `INSERT INTO homework (id, book_id, date, subject, title, status, estimated_minutes, actual_minutes, note, images, verified_at, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  `INSERT INTO homework (id, book_id, date, dates, subject, title, status, estimated_minutes, actual_minutes, note, images, verified_at, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 )
 const byIdStmt = db.prepare('SELECT * FROM homework WHERE id = ?')
-const byDateBookStmt = db.prepare('SELECT * FROM homework WHERE date = ? AND book_id = ? ORDER BY rowid')
 const byBookStmt = db.prepare('SELECT * FROM homework WHERE book_id = ? ORDER BY rowid')
 const allStmt = db.prepare('SELECT * FROM homework ORDER BY rowid')
-const dateCountByBookStmt =
-  'SELECT date, COUNT(*) AS count, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS done FROM homework WHERE book_id = ? GROUP BY date ORDER BY date'
 const deleteStmt = db.prepare('DELETE FROM homework WHERE id = ?')
 const deleteByBookStmt = db.prepare('DELETE FROM homework WHERE book_id = ?')
+
+/** 作业的归属日期全集（布置日 + 跨天扩展，去重升序）；按日期的查询与统计都以它为准 */
+function itemDates(item) {
+  return [...new Set([item.date, ...(item.dates ?? [])])].sort()
+}
 
 /** patch 支持修改的字段：JS 属性名 → 数据库列名 */
 const PATCHABLE = {
   date: 'date',
+  dates: 'dates',
   subject: 'subject',
   title: 'title',
   status: 'status',
@@ -226,20 +235,22 @@ const PATCHABLE = {
 }
 
 export const homeworkStore = {
-  /** 全部数据按日期分组：{ 'YYYY-MM-DD': HomeworkItem[] }（跨本子，仅供家长端） */
+  /** 全部数据按归属日期分组：{ 'YYYY-MM-DD': HomeworkItem[] }（跨本子，仅供家长端）；跨天作业会出现在它的每个日期下 */
   getAll() {
     const grouped = {}
     for (const row of allStmt.iterate()) {
-      ;(grouped[row.date] ??= []).push(toItem(row))
+      const item = toItem(row)
+      for (const date of itemDates(item)) (grouped[date] ??= []).push(item)
     }
     return grouped
   },
 
-  /** 某本作业本的全部数据按日期分组（家长端统计卡跟随当前作业本） */
+  /** 某本作业本的全部数据按归属日期分组（家长端统计卡跟随当前作业本）；跨天作业出现在每个日期下 */
   getByBook(bookId) {
     const grouped = {}
     for (const row of byBookStmt.iterate(bookId)) {
-      ;(grouped[row.date] ??= []).push(toItem(row))
+      const item = toItem(row)
+      for (const date of itemDates(item)) (grouped[date] ??= []).push(item)
     }
     return grouped
   },
@@ -253,17 +264,28 @@ export const homeworkStore = {
     return out
   },
 
-  /** 某本作业本某一天的作业 */
+  /** 某本作业本某一天的作业：按归属日期全集命中（跨天作业在其每个日期都能查到） */
   getByDate(date, bookId) {
-    return byDateBookStmt.all(date, bookId).map(toItem)
+    return byBookStmt
+      .all(bookId)
+      .map(toItem)
+      .filter((item) => itemDates(item).includes(date))
   },
 
-  /** 某本作业本里哪些日期有数据：[{ date, count, done }]，供日历圈注回显（done=已完成条数） */
+  /** 某本作业本里哪些日期有数据：[{ date, count, done }]，供日历圈注回显（done=已完成条数；跨天作业计入其每个日期） */
   getDateCounts(bookId) {
-    return db
-      .prepare(dateCountByBookStmt)
-      .all('done', bookId)
-      .map((row) => ({ date: row.date, count: Number(row.count), done: Number(row.done) }))
+    const map = new Map()
+    for (const row of byBookStmt.iterate(bookId)) {
+      const item = toItem(row)
+      const done = item.status === 'done' ? 1 : 0
+      for (const date of itemDates(item)) {
+        const stat = map.get(date) ?? { date, count: 0, done: 0 }
+        stat.count += 1
+        stat.done += done
+        map.set(date, stat)
+      }
+    }
+    return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
   },
 
   findById(id) {
@@ -275,6 +297,7 @@ export const homeworkStore = {
       item.id,
       item.bookId,
       item.date,
+      serializeImages(item.dates),
       item.subject,
       item.title,
       item.status,
@@ -295,8 +318,8 @@ export const homeworkStore = {
       // key 存在即生效（值可为 undefined，表示清空该字段）
       if (!(key in changes)) continue
       sets.push(`${column} = ?`)
-      // images/reviewImages 以 JSON 数组字符串落库，传空数组/undefined 即清空
-      values.push(key === 'images' || key === 'reviewImages' ? serializeImages(changes[key]) : changes[key] ?? null)
+      // images/reviewImages/dates 以 JSON 数组字符串落库，传空数组/undefined 即清空
+      values.push(key === 'images' || key === 'reviewImages' || key === 'dates' ? serializeImages(changes[key]) : changes[key] ?? null)
     }
     if (!sets.length) return homeworkStore.findById(id)
     sets.push('updated_at = ?')

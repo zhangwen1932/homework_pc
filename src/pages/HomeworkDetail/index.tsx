@@ -30,7 +30,7 @@ import { compressImage } from '../../lib/image'
 import { navigate, paths } from '../../lib/router'
 import { homeworkStore } from '../../lib/store'
 import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
-import type { HomeworkItem, HomeworkStatus } from '../../types'
+import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../../types'
 import AiReviewPanel from './AiReviewPanel'
 
 interface HomeworkDetailPageProps {
@@ -397,7 +397,7 @@ export default function HomeworkDetailPage({ id }: HomeworkDetailPageProps) {
             </Tag>
           </div>
           <div className="detail-sub">
-            {item.date}
+            {homeworkDates(item).join(' ~ ')}
             {item.estimatedMinutes ? ` · 预计 ${humanizeMinutes(item.estimatedMinutes)}` : ''}
             {item.actualMinutes ? ` · 实际 ${humanizeMinutes(item.actualMinutes)}` : ''}
           </div>
@@ -424,7 +424,14 @@ export default function HomeworkDetailPage({ id }: HomeworkDetailPageProps) {
                     <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
                   ),
                 },
-                { key: 'date', label: '日期', children: item.date },
+                {
+                  key: 'date',
+                  label: '日期',
+                  children:
+                    item.dates?.length
+                      ? `${item.date}（布置日），安排在 ${homeworkDates(item).join('、')} 完成`
+                      : item.date,
+                },
                 {
                   key: 'estimatedMinutes',
                   label: '预计用时',
