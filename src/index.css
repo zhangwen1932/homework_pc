@@ -357,6 +357,7 @@ body {
   margin: 0 18px 10px;
   padding: 10px 14px;
   border-radius: var(--radius);
+  cursor: pointer;
   background: linear-gradient(90deg, #fff7ed, #fff1f2);
   border: 1px solid #fdba74;
 }
@@ -430,6 +431,18 @@ body {
 
 .hw-card {
   margin-bottom: 8px;
+}
+
+/* 点「正在进行」横幅定位后的卡片高亮：短暂呼吸圈强调 */
+.hw-card.hw-card-highlight {
+  animation: hw-highlight 1.2s ease 2;
+}
+
+@keyframes hw-highlight {
+  50% {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgb(99 102 241 / 35%);
+  }
 }
 
 /* 未完成作业醒目提示：待办浅红底、进行中琥珀底 */

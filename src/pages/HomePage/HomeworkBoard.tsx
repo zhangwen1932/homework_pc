@@ -187,19 +187,19 @@ export default function HomeworkBoard({
     }
   }
 
-  /** 全本子范围内唯一进行中的作业（可能是别的日期开始的），用于顶部横幅展示 */
+  /** 全孩子范围内唯一进行中的作业（可能是别的本子、别的日期开始的），用于顶部横幅展示 */
   const [doingItem, setDoingItem] = useState<HomeworkItem | null>(null)
   const homeworkVersion = useHomeworkVersion()
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      if (!currentBookId) {
+      if (!currentStudentId) {
         if (!cancelled) setDoingItem(null)
         return
       }
       try {
         const payload = await request<{ data: Record<string, HomeworkItem[]> }>(
-          `/api/homework?bookId=${encodeURIComponent(currentBookId)}`,
+          `/api/homework?studentId=${encodeURIComponent(currentStudentId)}`,
         )
         const found = Object.values(payload.data)
           .flat()
@@ -212,7 +212,28 @@ export default function HomeworkBoard({
     return () => {
       cancelled = true
     }
-  }, [currentBookId, homeworkVersion])
+  }, [currentStudentId, homeworkVersion])
+
+  /** 点横幅定位后要高亮的卡片 */
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+
+  /** 目标卡片渲染出来后平滑滚动到它，随后自动解除高亮 */
+  useEffect(() => {
+    if (!highlightId) return
+    const node = document.getElementById(`hw-card-${highlightId}`)
+    if (!node) return
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const timer = setTimeout(() => setHighlightId(null), 2400)
+    return () => clearTimeout(timer)
+  }, [highlightId, items])
+
+  /** 点「正在进行」横幅：切到该作业所在的本子和日期，并高亮对应卡片 */
+  const focusDoingItem = () => {
+    if (!doingItem) return
+    if (doingItem.bookId && doingItem.bookId !== currentBookId) bookStore.select(doingItem.bookId)
+    if (doingItem.date !== dateKey) onShiftDate(dayjs(doingItem.date).diff(dayjs(dateKey), 'day'))
+    setHighlightId(doingItem.id)
+  }
 
   /** 卡片底部操作按钮：状态流转（开始/暂停/继续/完成）+ 编辑 + 删除 */
   const renderActions = (item: HomeworkItem): ReactNode[] => [
@@ -378,7 +399,11 @@ export default function HomeworkBoard({
       </div>
 
       {doingItem && (
-        <div className={`doing-banner${doingItem.status === 'paused' ? ' is-paused' : ''}`}>
+        <div
+          className={`doing-banner${doingItem.status === 'paused' ? ' is-paused' : ''}`}
+          title="点击定位到这条作业"
+          onClick={focusDoingItem}
+        >
           <span className="doing-banner-label">{doingItem.status === 'paused' ? '休息中' : '正在进行'}</span>
           <div className="doing-banner-info">
             <span className="doing-banner-subject" style={{ color: subjectTextColor(doingItem.subject) }}>
@@ -387,6 +412,9 @@ export default function HomeworkBoard({
             <span className="doing-banner-title" title={doingItem.title}>
               {doingItem.title}
             </span>
+            {doingItem.bookId !== currentBookId && (
+              <span className="doing-banner-date">{books.find((book) => book.id === doingItem.bookId)?.name}</span>
+            )}
             {doingItem.date !== dateKey && <span className="doing-banner-date">{doingItem.date} 开始</span>}
           </div>
           <span className="doing-banner-timer">
@@ -432,8 +460,9 @@ export default function HomeworkBoard({
                 children: group.map((item) => (
                   <Card
                     key={item.id}
+                    id={`hw-card-${item.id}`}
                     size="small"
-                    className={`hw-card hw-card-${item.status}`}
+                    className={`hw-card hw-card-${item.status}${highlightId === item.id ? ' hw-card-highlight' : ''}`}
                     actions={renderActions(item)}
                   >
                     <div className="card-title">{item.title}</div>
