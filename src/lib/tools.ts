@@ -1,4 +1,4 @@
-import type { HomeworkItem, HomeworkStatus, ToolTraceItem } from '../types'
+import type { CompletionType, HomeworkItem, HomeworkStatus, ToolTraceItem } from '../types'
 import { humanizeMinutes } from './date'
 import { homeworkStore, mistakeStore, request, uid } from './store'
 
@@ -16,6 +16,20 @@ export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   doing: '进行中',
   paused: '休息中',
   done: '已完成',
+}
+
+/** 完成方式 → 中文标签（看板标签、AI 摘要与家长端统计共用） */
+export const COMPLETION_LABELS: Record<CompletionType, string> = {
+  timed: '家里计时',
+  school: '学校完成',
+  untimed_home: '家里未计时',
+}
+
+/** 完成方式 → antd Tag 颜色（看板与家长端统计共用） */
+export const COMPLETION_TAG_COLOR: Record<CompletionType, string> = {
+  timed: 'green',
+  school: 'geekblue',
+  untimed_home: 'gold',
 }
 
 /** 状态 → antd Tag 颜色（看板与详情页共用） */
@@ -199,8 +213,10 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       const actual = Number(args.actual_minutes)
       const hasActual = Number.isFinite(actual) && actual > 0
       const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined
-      if (!status && !hasActual && !note) {
-        return makeTrace(name, args, false, '更新失败：没有给出要修改的内容（status / actual_minutes / note）')
+      const completionType = args.completion_type as HomeworkItem['completionType']
+      const hasCompletionType = completionType === 'school' || completionType === 'untimed_home' || completionType === 'timed'
+      if (!status && !hasActual && !note && !hasCompletionType) {
+        return makeTrace(name, args, false, '更新失败：没有给出要修改的内容（status / actual_minutes / note / completion_type）')
       }
       const items = await homeworkStore.refreshDate(ctx.bookId, date)
       const targets = matchItems(items, args)
@@ -211,6 +227,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (status) changes.status = status
       if (hasActual) changes.actualMinutes = Math.round(actual)
       if (note !== undefined) changes.note = note
+      if (hasCompletionType) changes.completionType = completionType
       for (const item of targets) {
         await homeworkStore.patch(item.id, changes)
       }
@@ -218,6 +235,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (status) {
         parts.push(targets.length === 1 ? `已把 ${describe(targets[0])} 标记为${statusLabel(status)}` : `已把 ${targets.length} 项作业标记为${statusLabel(status)}`)
       }
+      if (hasCompletionType) parts.push(`完成方式：${COMPLETION_LABELS[completionType]}`)
       if (hasActual) parts.push(`用时 ${humanizeMinutes(Math.round(actual))}`)
       if (note) parts.push(`备注：${note}`)
       const summary = parts.join('，')
@@ -379,6 +397,12 @@ export const toolSchemas: ToolSchema[] = [
             type: 'string',
             enum: ['todo', 'doing', 'paused', 'done'],
             description: 'todo=未开始，doing=进行中（也用于从暂停中继续），paused=暂停休息，done=已完成',
+          },
+          completion_type: {
+            type: 'string',
+            enum: ['school', 'untimed_home', 'timed'],
+            description:
+              '完成方式，标记 done 时可选：school=学校直接完成，untimed_home=家里做完但没计时（点过开始的完成会自动记为 timed 家里计时完成）',
           },
           actual_minutes: { type: 'number', description: '实际用时（分钟）' },
           note: { type: 'string', description: '补充备注' },

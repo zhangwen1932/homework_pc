@@ -48,6 +48,13 @@ db.exec(`
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  -- 孩子：一个孩子可有多本作业本（校内作业本、校外作业本等），按人维度便于后期分析学习情况
+  CREATE TABLE IF NOT EXISTS student (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
   -- 错题本：AI 点评作业时按学科积累易错词（word）/ 易错题（problem），按作业本归属
   CREATE TABLE IF NOT EXISTS mistake (
     id TEXT PRIMARY KEY,
@@ -129,19 +136,40 @@ if (!homeworkColumns.includes('dates')) {
   db.exec('ALTER TABLE homework ADD COLUMN dates TEXT')
 }
 
-/** 确保至少有一本默认作业本，并把没有归属的历史数据挂到它上面 */
+/** 旧库迁移：homework 表补完成方式列（timed=家里计时完成 school=学校完成 untimed_home=家里未计时完成） */
+if (!homeworkColumns.includes('completion_type')) {
+  db.exec('ALTER TABLE homework ADD COLUMN completion_type TEXT')
+}
+
+/** 旧库迁移：book 表补 student_id 列（孩子维度：一个孩子可有多本作业本） */
+const bookColumns = db.prepare('PRAGMA table_info(book)').all().map((col) => col.name)
+if (!bookColumns.includes('student_id')) {
+  db.exec('ALTER TABLE book ADD COLUMN student_id TEXT')
+}
+
+/** 确保至少有一个孩子和一本默认作业本，并把历史数据挂上去 */
 function ensureDefaultBook() {
+  /** 首次迁移：把已有的作业本挂到一个默认孩子名下，之后可在管理端改名或新建孩子 */
+  let studentId = db.prepare('SELECT id FROM student ORDER BY created_at LIMIT 1').get()?.id
+  if (!studentId) {
+    studentId = uid('stu')
+    const now = Date.now()
+    db.prepare('INSERT INTO student (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(
+      studentId,
+      '孩子',
+      now,
+      now,
+    )
+    db.prepare('UPDATE book SET student_id = ? WHERE student_id IS NULL').run(studentId)
+  }
   const first = db.prepare('SELECT id FROM book ORDER BY created_at LIMIT 1').get()
   let bookId = first?.id
   if (!bookId) {
     bookId = uid('book')
     const now = Date.now()
-    db.prepare('INSERT INTO book (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(
-      bookId,
-      '默认作业本',
-      now,
-      now,
-    )
+    db.prepare(
+      'INSERT INTO book (id, name, student_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(bookId, '默认作业本', studentId, now, now)
   }
   db.prepare('UPDATE homework SET book_id = ? WHERE book_id IS NULL').run(bookId)
 }
@@ -183,6 +211,7 @@ function toItem(row) {
     pausedAt: row.paused_at ?? undefined,
     pausedSeconds: row.paused_seconds ?? undefined,
     completedAt: row.completed_at ?? undefined,
+    completionType: row.completion_type ?? undefined,
     note: row.note ?? undefined,
     images: parseImageColumn(row.images),
     verifiedAt: row.verified_at ?? undefined,
@@ -224,6 +253,7 @@ const PATCHABLE = {
   pausedAt: 'paused_at',
   pausedSeconds: 'paused_seconds',
   completedAt: 'completed_at',
+  completionType: 'completion_type',
   note: 'note',
   images: 'images',
   reviewImages: 'review_images',
@@ -345,30 +375,64 @@ export const homeworkStore = {
 /** 行 → 前端 HomeworkBook 形状 */
 function toBook(row) {
   if (!row) return undefined
-  return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at }
+  return {
+    id: row.id,
+    name: row.name,
+    /** 归属的孩子 id */
+    studentId: row.student_id ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
 }
 
 const bookAllStmt = db.prepare('SELECT * FROM book ORDER BY created_at')
 const bookByIdStmt = db.prepare('SELECT * FROM book WHERE id = ?')
-const bookInsertStmt = db.prepare('INSERT INTO book (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+const bookByStudentStmt = db.prepare('SELECT * FROM book WHERE student_id = ? ORDER BY created_at')
+const bookCountByStudentStmt = db.prepare('SELECT COUNT(*) AS n FROM book WHERE student_id = ?')
+const bookInsertStmt = db.prepare(
+  'INSERT INTO book (id, name, student_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+)
 
 export const bookStore = {
   getAll() {
     return bookAllStmt.all().map(toBook)
   },
 
+  /** 某孩子的全部作业本（新的在前按创建顺序） */
+  getByStudent(studentId) {
+    return bookByStudentStmt.all(studentId).map(toBook)
+  },
+
   findById(id) {
     return toBook(bookByIdStmt.get(id))
   },
 
-  insert(name) {
-    const item = { id: uid('book'), name, createdAt: Date.now(), updatedAt: Date.now() }
-    bookInsertStmt.run(item.id, item.name, item.createdAt, item.updatedAt)
+  /** 孩子名下的作业本数量（删除孩子前校验用） */
+  countByStudent(studentId) {
+    return Number(bookCountByStudentStmt.get(studentId)?.n ?? 0)
+  },
+
+  insert(name, studentId) {
+    const item = { id: uid('book'), name, studentId, createdAt: Date.now(), updatedAt: Date.now() }
+    bookInsertStmt.run(item.id, item.name, item.studentId, item.createdAt, item.updatedAt)
     return item
   },
 
-  patch(id, name) {
-    db.prepare('UPDATE book SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id)
+  /** patch 支持 name 与 studentId（转移归属孩子） */
+  patch(id, changes) {
+    const existing = bookStore.findById(id)
+    if (!existing) return undefined
+    const name = typeof changes.name === 'string' ? changes.name : existing.name
+    const studentId =
+      typeof changes.studentId === 'string' && changes.studentId
+        ? changes.studentId
+        : (existing.studentId ?? null)
+    db.prepare('UPDATE book SET name = ?, student_id = ?, updated_at = ? WHERE id = ?').run(
+      name,
+      studentId,
+      Date.now(),
+      id,
+    )
     return bookStore.findById(id)
   },
 
@@ -379,6 +443,47 @@ export const bookStore = {
     deleteByBookStmt.run(id)
     mistakeDeleteByBookStmt.run(id)
     db.prepare('DELETE FROM book WHERE id = ?').run(id)
+    return existing
+  },
+}
+
+/** 行 → 前端 Student 形状 */
+function toStudent(row) {
+  if (!row) return undefined
+  return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at }
+}
+
+const studentAllStmt = db.prepare('SELECT * FROM student ORDER BY created_at')
+const studentByIdStmt = db.prepare('SELECT * FROM student WHERE id = ?')
+const studentInsertStmt =
+  db.prepare('INSERT INTO student (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+
+export const studentStore = {
+  getAll() {
+    return studentAllStmt.all().map(toStudent)
+  },
+
+  findById(id) {
+    return toStudent(studentByIdStmt.get(id))
+  },
+
+  insert(name) {
+    const item = { id: uid('stu'), name, createdAt: Date.now(), updatedAt: Date.now() }
+    studentInsertStmt.run(item.id, item.name, item.createdAt, item.updatedAt)
+    return item
+  },
+
+  patch(id, name) {
+    db.prepare('UPDATE student SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id)
+    return studentStore.findById(id)
+  },
+
+  /** 删除孩子（名下还有作业本时返回 undefined，由路由层提示先删作业本） */
+  remove(id) {
+    if (bookStore.countByStudent(id) > 0) return undefined
+    const existing = studentStore.findById(id)
+    if (!existing) return undefined
+    db.prepare('DELETE FROM student WHERE id = ?').run(id)
     return existing
   },
 }

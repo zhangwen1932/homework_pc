@@ -1,9 +1,11 @@
 import { Router } from 'express'
 import { requireAdmin } from './auth.js'
-import { bookStore, homeworkStore, todayKey, uid } from './store.js'
+import { bookStore, homeworkStore, studentStore, todayKey, uid } from './store.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const STATUSES = new Set(['todo', 'doing', 'paused', 'done'])
+/** 完成方式：timed=家里计时完成（自动判定），school=学校直接完成，untimed_home=家里未计时完成 */
+const COMPLETION_TYPES = new Set(['timed', 'school', 'untimed_home'])
 
 function resolveDate(value) {
   return typeof value === 'string' && DATE_RE.test(value) ? value : todayKey()
@@ -64,26 +66,90 @@ function toDailySummary(date, bookId) {
   }
 }
 
-/** 作业本（按孩子划分）REST API */
+/** 孩子（学生）REST API：一个孩子可有多本作业本（校内/校外等） */
+export function studentsRouter() {
+  const router = Router()
+
+  /** GET /api/students：孩子列表 + 每人名下作业本数量（删除校验用） */
+  router.get('/', (_req, res) => {
+    const students = studentStore.getAll()
+    const bookCounts = {}
+    for (const student of students) bookCounts[student.id] = bookStore.countByStudent(student.id)
+    res.json({ ok: true, students, bookCounts })
+  })
+
+  /** POST /api/students：新建孩子（仅管理员） */
+  router.post('/', requireAdmin, (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name) {
+      res.status(400).json({ ok: false, message: '孩子名称不能为空' })
+      return
+    }
+    res.status(201).json({ ok: true, student: studentStore.insert(name) })
+  })
+
+  /** PATCH /api/students/:id：重命名（仅管理员） */
+  router.patch('/:id', requireAdmin, (req, res) => {
+    const existing = studentStore.findById(req.params.id)
+    if (!existing) {
+      res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的孩子` })
+      return
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name) {
+      res.status(400).json({ ok: false, message: '孩子名称不能为空' })
+      return
+    }
+    res.json({ ok: true, student: studentStore.patch(req.params.id, name) })
+  })
+
+  /** DELETE /api/students/:id：删除孩子；名下还有作业本时拒绝（仅管理员） */
+  router.delete('/:id', requireAdmin, (req, res) => {
+    if (bookStore.countByStudent(req.params.id) > 0) {
+      res.status(409).json({
+        ok: false,
+        message: '该孩子名下还有作业本，先删除或转移作业本后再删除',
+      })
+      return
+    }
+    const removed = studentStore.remove(req.params.id)
+    if (!removed) {
+      res.status(404).json({ ok: false, message: `没有找到 id 为 ${req.params.id} 的孩子` })
+      return
+    }
+    res.json({ ok: true, removed })
+  })
+
+  return router
+}
+
+/** 作业本 REST API：作业本挂在孩子名下，一个孩子可有多本 */
 export function booksRouter() {
   const router = Router()
 
-  /** GET /api/books：作业本列表 */
-  router.get('/', (_req, res) => {
-    res.json({ ok: true, books: bookStore.getAll() })
+  /** GET /api/books?studentId=：作业本列表，可按孩子过滤 */
+  router.get('/', (req, res) => {
+    const studentId = typeof req.query.studentId === 'string' ? req.query.studentId : ''
+    const books = studentId ? bookStore.getByStudent(studentId) : bookStore.getAll()
+    res.json({ ok: true, books })
   })
 
-  /** POST /api/books：新建作业本（仅管理员，家长在家长端操作） */
+  /** POST /api/books：新建作业本，必须指定归属孩子（仅管理员，家长在家长端操作） */
   router.post('/', requireAdmin, (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
     if (!name) {
       res.status(400).json({ ok: false, message: '作业本名称不能为空' })
       return
     }
-    res.status(201).json({ ok: true, book: bookStore.insert(name) })
+    const studentId = typeof req.body?.studentId === 'string' ? req.body.studentId : ''
+    if (!studentId || !studentStore.findById(studentId)) {
+      res.status(400).json({ ok: false, message: '请先选择归属的孩子' })
+      return
+    }
+    res.status(201).json({ ok: true, book: bookStore.insert(name, studentId) })
   })
 
-  /** PATCH /api/books/:id：重命名（仅管理员） */
+  /** PATCH /api/books/:id：重命名或转移归属孩子（仅管理员） */
   router.patch('/:id', requireAdmin, (req, res) => {
     const existing = bookStore.findById(req.params.id)
     if (!existing) {
@@ -91,11 +157,16 @@ export function booksRouter() {
       return
     }
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
-    if (!name) {
+    if (req.body?.name !== undefined && !name) {
       res.status(400).json({ ok: false, message: '作业本名称不能为空' })
       return
     }
-    res.json({ ok: true, book: bookStore.patch(req.params.id, name) })
+    const studentId = typeof req.body?.studentId === 'string' ? req.body.studentId : undefined
+    if (studentId !== undefined && !studentStore.findById(studentId)) {
+      res.status(400).json({ ok: false, message: '归属的孩子不存在' })
+      return
+    }
+    res.json({ ok: true, book: bookStore.patch(req.params.id, { name: name || undefined, studentId }) })
   })
 
   /** DELETE /api/books/:id：删除作业本，连带清掉其中的作业（仅管理员） */
@@ -270,12 +341,19 @@ export function homeworkRouter() {
             + (existing.status === 'paused' && existing.pausedAt ? now - existing.pausedAt : 0)
           changes.actualMinutes = Math.max(1, Math.round((now - existing.startedAt - pausedMs) / 60000))
         }
+        // 完成方式：点过开始（含休息中）→ 家里计时完成；没点开始的直接完成 → 按弹窗选择记录（学校完成/家里未计时完成）
+        if (existing.startedAt) {
+          changes.completionType = 'timed'
+        } else if (typeof body.completionType === 'string' && COMPLETION_TYPES.has(body.completionType)) {
+          changes.completionType = body.completionType
+        }
       } else {
-        // 回退到未开始：清空计时，下次开始重新记录
+        // 回退到未开始：清空计时与完成方式，下次开始重新记录
         changes.startedAt = undefined
         changes.completedAt = undefined
         changes.pausedAt = undefined
         changes.pausedSeconds = 0
+        changes.completionType = undefined
       }
     }
 

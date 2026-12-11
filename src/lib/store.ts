@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import type { HomeworkBook, HomeworkItem, MistakeItem } from '../types'
+import type { HomeworkBook, HomeworkItem, MistakeItem, Student } from '../types'
 import { homeworkDates } from '../types'
 
 type HomeworkDB = Record<string, HomeworkItem[]>
 
 const EMPTY: HomeworkItem[] = []
 const NO_BOOKS: HomeworkBook[] = []
+const NO_STUDENTS: Student[] = []
 const NO_MISTAKES: MistakeItem[] = []
 const listeners = new Set<() => void>()
 
@@ -35,6 +36,18 @@ let dateCounts: Record<string, HomeworkDateStat> = {}
 /** 作业本列表缓存（数据源 /api/books） */
 let books: HomeworkBook[] = NO_BOOKS
 
+/** 孩子（学生）列表缓存（数据源 /api/students） */
+let students: Student[] = NO_STUDENTS
+
+/** 当前选中的孩子 id，持久化到 localStorage */
+const CURRENT_STUDENT_KEY = 'hw_current_student'
+let currentStudentId = ''
+try {
+  currentStudentId = localStorage.getItem(CURRENT_STUDENT_KEY) ?? ''
+} catch {
+  currentStudentId = ''
+}
+
 /** 当前选中的作业本 id，持久化到 localStorage */
 const CURRENT_BOOK_KEY = 'hw_current_book'
 let currentBookId = ''
@@ -60,6 +73,21 @@ function commitDateCounts(next: Record<string, HomeworkDateStat>) {
 
 function commitBooks(next: HomeworkBook[]) {
   books = next
+  listeners.forEach((listener) => listener())
+}
+
+function commitStudents(next: Student[]) {
+  students = next
+  listeners.forEach((listener) => listener())
+}
+
+function commitCurrentStudent(id: string) {
+  currentStudentId = id
+  try {
+    localStorage.setItem(CURRENT_STUDENT_KEY, id)
+  } catch {
+    /* localStorage 不可用时仅保留在内存 */
+  }
   listeners.forEach((listener) => listener())
 }
 
@@ -92,7 +120,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T
 }
 
-/** 作业本（按孩子划分）的读写与当前选中状态 */
+/** 孩子（学生）与作业本的读写、当前选中状态（本子挂在孩子名下） */
 export const bookStore = {
   subscribe,
 
@@ -101,16 +129,43 @@ export const bookStore = {
     return books
   },
 
+  /** 读孩子列表缓存（同步） */
+  getStudents(): Student[] {
+    return students
+  },
+
   getCurrentId(): string {
     return currentBookId
   },
 
-  /** 拉取作业本列表；当前选中的本子被删除时自动切到第一本 */
+  getCurrentStudentId(): string {
+    return currentStudentId
+  },
+
+  /** 当前孩子的作业本（本子归属以 studentId 关联） */
+  getByStudent(studentId: string): HomeworkBook[] {
+    return books.filter((book) => book.studentId === studentId)
+  },
+
+  /**
+   * 拉取孩子与作业本列表；级联校验：
+   * 当前孩子被删除时切到第一个孩子；当前本子不属于当前孩子时切到该孩子第一本
+   */
   async refresh(): Promise<HomeworkBook[]> {
-    const { books: list } = await request<{ books: HomeworkBook[] }>('/api/books')
+    const [{ books: list }, { students: stuList }] = await Promise.all([
+      request<{ books: HomeworkBook[] }>('/api/books'),
+      request<{ students: Student[] }>('/api/students'),
+    ])
     commitBooks(list)
-    if (!list.some((book) => book.id === currentBookId)) {
-      commitCurrentBook(list[0]?.id ?? '')
+    commitStudents(stuList)
+    let sid = currentStudentId
+    if (!stuList.some((student) => student.id === sid)) {
+      sid = stuList[0]?.id ?? ''
+      commitCurrentStudent(sid)
+    }
+    const ownBooks = list.filter((book) => book.studentId === sid)
+    if (!ownBooks.some((book) => book.id === currentBookId)) {
+      commitCurrentBook(ownBooks[0]?.id ?? '')
     }
     return list
   },
@@ -118,6 +173,81 @@ export const bookStore = {
   /** 切换当前作业本 */
   select(id: string) {
     commitCurrentBook(id)
+  },
+
+  /** 切换当前孩子：当前本子不属于新孩子时自动切到该孩子第一本 */
+  selectStudent(id: string) {
+    commitCurrentStudent(id)
+    const ownBooks = books.filter((book) => book.studentId === id)
+    if (!ownBooks.some((book) => book.id === currentBookId)) {
+      commitCurrentBook(ownBooks[0]?.id ?? '')
+    }
+  },
+}
+
+/** 孩子（学生）管理（数据源 /api/students），供管理端维护 */
+export const studentStore = {
+  subscribe,
+
+  /** 读孩子列表缓存（同步），需要最新数据先调用 refresh */
+  getAll(): Student[] {
+    return students
+  },
+
+  /** 拉取孩子列表（含每人名下作业本数量，管理端删除校验用） */
+  async refresh(): Promise<{ students: Student[]; bookCounts: Record<string, number> }> {
+    const payload = await request<{ students: Student[]; bookCounts: Record<string, number> }>(
+      '/api/students',
+    )
+    commitStudents(payload.students)
+    return payload
+  },
+
+  async insert(name: string): Promise<Student> {
+    const { student } = await request<{ student: Student }>('/api/students', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+    await studentStore.refresh()
+    return student
+  },
+
+  async patch(id: string, name: string): Promise<Student> {
+    const { student } = await request<{ student: Student }>(`/api/students/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    })
+    await studentStore.refresh()
+    return student
+  },
+
+  /** 删除孩子（名下还有作业本时后端拒绝），成功后刷新孩子与本子缓存 */
+  async remove(id: string): Promise<Student> {
+    const { removed } = await request<{ removed: Student }>(`/api/students/${id}`, {
+      method: 'DELETE',
+    })
+    await Promise.all([studentStore.refresh(), bookStore.refresh()])
+    return removed
+  },
+
+  /** 新建作业本（指定归属孩子），成功后刷新本子列表 */
+  async createBook(name: string, studentId: string): Promise<HomeworkBook> {
+    const { book } = await request<{ book: HomeworkBook }>('/api/books', {
+      method: 'POST',
+      body: JSON.stringify({ name, studentId }),
+    })
+    await bookStore.refresh()
+    return book
+  },
+
+  /** 重命名或转移作业本归属，成功后刷新本子列表 */
+  async patchBook(id: string, changes: { name?: string; studentId?: string }): Promise<HomeworkBook> {
+    const { book } = await request<{ book: HomeworkBook }>(`/api/books/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    })
+    await bookStore.refresh()
+    return book
   },
 }
 
@@ -293,6 +423,16 @@ export function useBooks(): HomeworkBook[] {
 /** 订阅当前选中的作业本 id */
 export function useCurrentBookId(): string {
   return useSyncExternalStore(subscribe, () => bookStore.getCurrentId())
+}
+
+/** 订阅孩子列表 */
+export function useStudents(): Student[] {
+  return useSyncExternalStore(subscribe, () => bookStore.getStudents())
+}
+
+/** 订阅当前选中的孩子 id */
+export function useCurrentStudentId(): string {
+  return useSyncExternalStore(subscribe, () => bookStore.getCurrentStudentId())
 }
 
 /** 订阅某本子某一天的作业列表 */

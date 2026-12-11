@@ -5,7 +5,7 @@ import express from 'express'
 import { authRouter } from './auth.js'
 import { getLlmConfig } from './config.js'
 import { mistakesRouter } from './mistake.js'
-import { booksRouter, homeworkRouter } from './homework.js'
+import { booksRouter, homeworkRouter, studentsRouter } from './homework.js'
 import { llmRouter } from './llm.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -39,6 +39,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRouter())
 app.use('/api/llm', llmRouter())
+app.use('/api/students', studentsRouter())
 app.use('/api/books', booksRouter())
 app.use('/api/homework', homeworkRouter())
 app.use('/api/mistakes', mistakesRouter())

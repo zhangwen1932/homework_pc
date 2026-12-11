@@ -19,8 +19,8 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
-import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useHomeworkDates, useHomeworkVersion } from '../../lib/store'
-import { STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
+import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useCurrentStudentId, useHomeworkDates, useHomeworkVersion, useStudents } from '../../lib/store'
+import { COMPLETION_LABELS, COMPLETION_TAG_COLOR, STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
 import { homeworkDates, type HomeworkItem } from '../../types'
 
 interface HomeworkBoardProps {
@@ -144,10 +144,14 @@ export default function HomeworkBoard({
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
 
-  /** 作业本切换器：本子列表 + 当前选中的本子（按孩子划分，本子由家长在家长端维护） */
+  /** 孩子 + 作业本两级切换器：一个孩子名下可有多本作业本（校内/校外等），由家长端维护 */
+  const students = useStudents()
+  const currentStudentId = useCurrentStudentId()
   const books = useBooks()
   const currentBookId = useCurrentBookId()
   const currentBook = books.find((book) => book.id === currentBookId)
+  /** 当前孩子名下的本子（级联过滤） */
+  const studentBooks = books.filter((book) => book.studentId === currentStudentId)
 
   /** 当天未完成的作业（一键顺延的对象） */
   const pendingItems = items.filter((item) => item.status !== 'done')
@@ -156,6 +160,8 @@ export default function HomeworkBoard({
   const [postponeOpen, setPostponeOpen] = useState(false)
   const [postponeTarget, setPostponeTarget] = useState<Dayjs | null>(null)
   const [postponing, setPostponing] = useState(false)
+  /** 直接点「完成」且没点过开始时弹出选择：学校完成 / 家里未计时完成（点过开始的完成自动记为家里计时） */
+  const [completionTarget, setCompletionTarget] = useState<HomeworkItem | null>(null)
 
   const openPostpone = () => {
     setPostponeTarget(dayjs(dateKey).add(1, 'day'))
@@ -258,7 +264,14 @@ export default function HomeworkBoard({
             key="done"
             size="small"
             type={item.status === 'paused' ? 'default' : 'primary'}
-            onClick={() => onAction('update_homework', { id: item.id, status: 'done' })}
+            onClick={() => {
+              // 点过开始（含休息中）→ 家里计时完成，直接标记；没点开始 → 弹窗选择学校完成/家里未计时完成
+              if (item.startedAt) {
+                onAction('update_homework', { id: item.id, status: 'done' })
+              } else {
+                setCompletionTarget(item)
+              }
+            }}
           >
             完成
           </Button>,
@@ -302,11 +315,19 @@ export default function HomeworkBoard({
             <h2>当前作业本</h2>
             <Select
               size="small"
+              style={{ minWidth: 96 }}
+              placeholder="选择孩子"
+              value={currentStudentId || undefined}
+              onChange={(id) => bookStore.selectStudent(id)}
+              options={students.map((student) => ({ value: student.id, label: student.name }))}
+            />
+            <Select
+              size="small"
               style={{ minWidth: 128 }}
               placeholder="选择作业本"
               value={currentBookId || undefined}
               onChange={(id) => bookStore.select(id)}
-              options={books.map((book) => ({ value: book.id, label: book.name }))}
+              options={studentBooks.map((book) => ({ value: book.id, label: book.name }))}
             />
           </div>
           {/* <p className="panel-sub">{currentBook ? `当前：${currentBook.name}` : '作业本由家长在家长端创建'}</p> */}
@@ -434,6 +455,9 @@ export default function HomeworkBoard({
                     ) : null}
                     <div className="card-meta">
                       <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                      {item.completionType ? (
+                        <Tag color={COMPLETION_TAG_COLOR[item.completionType]}>{COMPLETION_LABELS[item.completionType]}</Tag>
+                      ) : null}
                       <CrossDayTag item={item} />
                       {item.feedbackAt ? (
                         <Tag className="feedback-tag" color="orange" title="查看 AI 评语" onClick={() => navigate(paths.homeworkDetail(item.id))}>
@@ -507,6 +531,41 @@ export default function HomeworkBoard({
           disabledDate={(current) => current.format('YYYY-MM-DD') === dateKey}
           onChange={(date) => setPostponeTarget(date)}
         />
+      </Modal>
+
+      <Modal
+        title={completionTarget ? `《${completionTarget.title}》是在哪里完成的？` : ''}
+        open={completionTarget !== null}
+        footer={null}
+        onCancel={() => setCompletionTarget(null)}
+      >
+        <p style={{ marginBottom: 16 }}>这份作业没有点过「开始」计时，请选择它的完成方式：</p>
+        <div style={{ display: 'flex', gap: 12 }}>
+          <Button
+            block
+            size="large"
+            onClick={() => {
+              if (completionTarget) {
+                onAction('update_homework', { id: completionTarget.id, status: 'done', completion_type: 'school' })
+              }
+              setCompletionTarget(null)
+            }}
+          >
+            学校直接完成了
+          </Button>
+          <Button
+            block
+            size="large"
+            onClick={() => {
+              if (completionTarget) {
+                onAction('update_homework', { id: completionTarget.id, status: 'done', completion_type: 'untimed_home' })
+              }
+              setCompletionTarget(null)
+            }}
+          >
+            在家里做完，但没计时
+          </Button>
+        </div>
       </Modal>
     </section>
   )

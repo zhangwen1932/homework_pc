@@ -2,8 +2,9 @@ import { BookOutlined, CalendarOutlined, DeleteOutlined, EditOutlined, PlusOutli
 import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { bookStore, useBooks, useCurrentBookId } from '../lib/store'
-import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus } from '../types'
+import { bookStore, useBooks, useCurrentBookId, useCurrentStudentId, useStudents } from '../lib/store'
+import { COMPLETION_LABELS, COMPLETION_TAG_COLOR } from '../lib/tools'
+import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus, type Student } from '../types'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
 import DayDetail from './DayDetail'
@@ -50,6 +51,10 @@ interface DailyRow {
   done: number
   doing: number
   todo: number
+  /** 完成方式分布：家里计时 / 学校完成 / 家里未计时 */
+  timed: number
+  school: number
+  untimedHome: number
   unverified: number
   /** 需跟进的作业条数，大于 0 时日期显示红点 */
   followUps: number
@@ -110,6 +115,21 @@ function buildDailyColumns(onOpenDate: (date: string) => void): TableProps<Daily
     },
     { title: '总数', dataIndex: 'total' },
     { title: '完成', dataIndex: 'done' },
+    {
+      title: '完成方式',
+      dataIndex: 'timed',
+      render: (_, row) => {
+        const marked = row.timed + row.school + row.untimedHome
+        if (!row.done || !marked) return '—'
+        return (
+          <span className="cell-completion">
+            {row.timed > 0 && <Tag color="green">计时 {row.timed}</Tag>}
+            {row.school > 0 && <Tag color="geekblue">学校 {row.school}</Tag>}
+            {row.untimedHome > 0 && <Tag color="gold">未计时 {row.untimedHome}</Tag>}
+          </span>
+        )
+      },
+    },
     { title: '进行中', dataIndex: 'doing' },
     { title: '待办', dataIndex: 'todo' },
     {
@@ -159,6 +179,12 @@ const recentColumns: TableProps<RecentRow>['columns'] = [
     render: (status: HomeworkStatus) => <Tag color={STATUS_TAG_COLOR[status]}>{STATUS_TEXT[status]}</Tag>,
   },
   {
+    title: '完成方式',
+    dataIndex: 'completionType',
+    render: (type: HomeworkItem['completionType']) =>
+      type ? <Tag color={COMPLETION_TAG_COLOR[type]}>{COMPLETION_LABELS[type]}</Tag> : '—',
+  },
+  {
     title: '预计/实际(分)',
     render: (_, item) => (
       <>
@@ -197,14 +223,25 @@ export default function AdminApp() {
   const [formTouched, setFormTouched] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  /** 作业本管理（仅管理员面板）：新建 / 重命名 / 删除 */
+  /** 孩子管理（仅管理员面板）：孩子是作业本的上级维度，一个孩子可有多本作业本 */
+  const [students, setStudents] = useState<Student[]>([])
+  const [bookCounts, setBookCounts] = useState<Record<string, number>>({})
+  const [newStudentName, setNewStudentName] = useState('')
+  const [renamingStudentId, setRenamingStudentId] = useState<string | null>(null)
+  const [renameStudentValue, setRenameStudentValue] = useState('')
+  const [studentBusy, setStudentBusy] = useState(false)
+
+  /** 作业本管理（仅管理员面板）：新建 / 重命名 / 删除 / 转移归属 */
   const [books, setBooks] = useState<HomeworkBook[]>([])
+  const [newBookStudentId, setNewBookStudentId] = useState<string | null>(null)
   const [newBookName, setNewBookName] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [bookBusy, setBookBusy] = useState(false)
 
-  /** 家长模式（免登录）：订阅作业本列表与当前选中，用于切换当前作业本 */
+  /** 家长模式（免登录）：订阅孩子与作业本，按「孩子 → 作业本」两级切换 */
+  const switchableStudents = useStudents()
+  const currentStudentId = useCurrentStudentId()
   const switchableBooks = useBooks()
   const currentBookId = useCurrentBookId()
   useEffect(() => {
@@ -238,16 +275,20 @@ export default function AdminApp() {
       setStatus((await statusRes.json()) as LlmStatus)
       /** 模型配置仅管理端可见；家长模式可见统计卡并切换当前作业本 */
       if (isAdmin) {
-        const [configRes, hwRes, booksRes] = await Promise.all([
+        const [configRes, hwRes, booksRes, studentsRes] = await Promise.all([
           fetch(`${API_BASE}/api/llm/config`),
           fetch(`${API_BASE}/api/homework`),
           fetch(`${API_BASE}/api/books`),
+          fetch(`${API_BASE}/api/students`),
         ])
-        if (!configRes.ok || !hwRes.ok || !booksRes.ok) throw new Error('接口请求失败')
+        if (!configRes.ok || !hwRes.ok || !booksRes.ok || !studentsRes.ok) throw new Error('接口请求失败')
         const configJson = (await configRes.json()) as LlmConfigView
         setItems(flattenHomework((await hwRes.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }))
         const booksJson = (await booksRes.json()) as { books?: HomeworkBook[] }
         setBooks(booksJson.books ?? [])
+        const studentsJson = (await studentsRes.json()) as { students?: Student[]; bookCounts?: Record<string, number> }
+        setStudents(studentsJson.students ?? [])
+        setBookCounts(studentsJson.bookCounts ?? {})
         setConfig(configJson)
       } else {
         /** 家长模式的作业数据由上方 effect 按当前作业本拉取 */
@@ -389,11 +430,15 @@ export default function AdminApp() {
     }
   }, [load, me, message])
 
-  /** 新建作业本；写操作需要管理员 Cookie，dev 跨端口必须带 credentials */
+  /** 新建作业本（挂到指定孩子名下）；写操作需要管理员 Cookie，dev 跨端口必须带 credentials */
   const createBook = useCallback(async () => {
     const name = newBookName.trim()
+    if (!newBookStudentId) {
+      message.warning('请先选择归属的孩子')
+      return
+    }
     if (!name) {
-      message.warning('请先输入作业本名称，比如「大宝」「二宝」')
+      message.warning('请先输入作业本名称，比如「校内作业本」「校外作业本」')
       return
     }
     setBookBusy(true)
@@ -402,7 +447,7 @@ export default function AdminApp() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, studentId: newBookStudentId }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.message || '创建失败')
@@ -414,7 +459,7 @@ export default function AdminApp() {
     } finally {
       setBookBusy(false)
     }
-  }, [load, me, message, newBookName])
+  }, [load, me, message, newBookName, newBookStudentId])
 
   const startRename = useCallback((book: HomeworkBook) => {
     setRenamingId(book.id)
@@ -470,6 +515,109 @@ export default function AdminApp() {
     [load, message],
   )
 
+  /** 新建孩子；作业本挂在孩子名下，是比作业本高一级的维度 */
+  const createStudent = useCallback(async () => {
+    const name = newStudentName.trim()
+    if (!name) {
+      message.warning('请先输入孩子名称，比如「大宝」')
+      return
+    }
+    setStudentBusy(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || '创建失败')
+      setNewStudentName('')
+      message.success(`已添加孩子「${name}」`)
+      await load(true)
+    } catch (err) {
+      message.error(`创建失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setStudentBusy(false)
+    }
+  }, [load, message, newStudentName])
+
+  const startRenameStudent = useCallback((student: Student) => {
+    setRenamingStudentId(student.id)
+    setRenameStudentValue(student.name)
+  }, [])
+
+  const renameStudent = useCallback(async () => {
+    if (!renamingStudentId) return
+    const name = renameStudentValue.trim()
+    if (!name) {
+      message.warning('孩子名称不能为空')
+      return
+    }
+    setStudentBusy(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/students/${renamingStudentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || '重命名失败')
+      setRenamingStudentId(null)
+      message.success('已重命名')
+      await load(true)
+    } catch (err) {
+      message.error(`重命名失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setStudentBusy(false)
+    }
+  }, [load, message, renameStudentValue, renamingStudentId])
+
+  /** 删除孩子：名下还有作业本时后端会拒绝，前端按钮也直接禁用 */
+  const removeStudent = useCallback(
+    async (student: Student) => {
+      setStudentBusy(true)
+      try {
+        const res = await fetch(`${API_BASE}/api/students/${student.id}`, { method: 'DELETE', credentials: 'include' })
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.message || '删除失败')
+        message.success(`已删除孩子「${student.name}」`)
+        await load(true)
+      } catch (err) {
+        message.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        setStudentBusy(false)
+      }
+    },
+    [load, message],
+  )
+
+  /** 转移作业本归属：把本子挪到另一个孩子名下 */
+  const transferBook = useCallback(
+    async (book: HomeworkBook, studentId: string) => {
+      if (!studentId || studentId === book.studentId) return
+      setBookBusy(true)
+      try {
+        const res = await fetch(`${API_BASE}/api/books/${book.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ studentId }),
+        })
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.message || '转移失败')
+        message.success(`已把「${book.name}」转移到「${students.find((s) => s.id === studentId)?.name ?? '孩子'}」名下`)
+        await load(true)
+      } catch (err) {
+        message.error(`转移失败：${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        setBookBusy(false)
+      }
+    },
+    [load, message, students],
+  )
+
   const overview = useMemo(() => {
     const s = summarize(items)
     const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
@@ -479,6 +627,10 @@ export default function AdminApp() {
       days: new Set(items.flatMap((item) => homeworkDates(item))).size,
       minutes,
       doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
+      /** 完成方式分布：家里计时 / 学校完成 / 家里未计时 */
+      timed: items.filter((item) => item.completionType === 'timed').length,
+      school: items.filter((item) => item.completionType === 'school').length,
+      untimedHome: items.filter((item) => item.completionType === 'untimed_home').length,
     }
   }, [items])
 
@@ -499,6 +651,9 @@ export default function AdminApp() {
         return {
           date,
           ...s,
+          timed: list.filter((item) => item.completionType === 'timed').length,
+          school: list.filter((item) => item.completionType === 'school').length,
+          untimedHome: list.filter((item) => item.completionType === 'untimed_home').length,
           unverified: list.filter((item) => !item.verifiedAt).length,
           followUps: list.filter((item) => item.followUpAt).length,
           minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
@@ -554,17 +709,32 @@ export default function AdminApp() {
           </Tag>
           {!isAdmin && (
             <Space size={4}>
-              <span className="text-muted">当前作业本</span>
+              <span className="text-muted">孩子</span>
+              <Select
+                size="small"
+                style={{ minWidth: 96 }}
+                placeholder="选择孩子"
+                value={currentStudentId || undefined}
+                onChange={(id) => {
+                  bookStore.selectStudent(id)
+                  setActiveDate(null)
+                  setActiveSubject(null)
+                }}
+                options={switchableStudents.map((student) => ({ value: student.id, label: student.name }))}
+              />
+              <span className="text-muted">作业本</span>
               <Select
                 size="small"
                 style={{ minWidth: 130 }}
                 placeholder="选择作业本"
-                value={currentBookId}
+                value={currentBookId || undefined}
                 onChange={(id) => {
                   bookStore.select(id)
                   setActiveDate(null)
                 }}
-                options={switchableBooks.map((book) => ({ value: book.id, label: book.name }))}
+                options={switchableBooks
+                  .filter((book) => book.studentId === currentStudentId)
+                  .map((book) => ({ value: book.id, label: book.name }))}
               />
             </Space>
           )}
@@ -659,6 +829,13 @@ export default function AdminApp() {
                     <Statistic title="待办" value={overview.todo} valueStyle={{ fontSize: 22 }} />
                   </div>
                   <div className="stat-card">
+                    <Statistic
+                      title="完成方式（计时/学校/未计时）"
+                      value={`${overview.timed} / ${overview.school} / ${overview.untimedHome}`}
+                      valueStyle={{ fontSize: 22 }}
+                    />
+                  </div>
+                  <div className="stat-card">
                     <Statistic title="累计实际用时" value={formatMinutes(overview.minutes)} valueStyle={{ fontSize: 22 }} />
                   </div>
                 </section>
@@ -724,20 +901,95 @@ export default function AdminApp() {
           <>
             <section className="panel">
               <div className="panel-head">
-                <h2>作业本管理</h2>
-                <p className="panel-sub">一本作业本对应一个孩子，前台孩子端仅可查看和切换</p>
+                <h2>孩子与作业本</h2>
+                <p className="panel-sub">先添加孩子，再给孩子建作业本（校内/校外等）；前台按「孩子 → 作业本」两级切换</p>
               </div>
               <div className="config-body">
                 <div className="book-manage-create">
                   <Input
+                    value={newStudentName}
+                    placeholder="输入孩子名称，比如「大宝」"
+                    maxLength={20}
+                    onChange={(e) => setNewStudentName(e.target.value)}
+                    onPressEnter={() => void createStudent()}
+                  />
+                  <Button type="primary" icon={<PlusOutlined />} loading={studentBusy} onClick={() => void createStudent()}>
+                    添加孩子
+                  </Button>
+                </div>
+                <div className="book-manage-list">
+                  {students.map((student) =>
+                    renamingStudentId === student.id ? (
+                      <div key={student.id} className="book-manage-row">
+                        <Input
+                          autoFocus
+                          value={renameStudentValue}
+                          maxLength={20}
+                          onChange={(e) => setRenameStudentValue(e.target.value)}
+                          onPressEnter={() => void renameStudent()}
+                        />
+                        <Button type="primary" size="small" disabled={studentBusy} onClick={() => void renameStudent()}>
+                          保存
+                        </Button>
+                        <Button size="small" onClick={() => setRenamingStudentId(null)}>
+                          取消
+                        </Button>
+                      </div>
+                    ) : (
+                      <div key={student.id} className="book-manage-row">
+                        <strong className="book-manage-name">{student.name}</strong>
+                        <span className="text-muted">{bookCounts[student.id] ?? 0} 本作业本</span>
+                        <Space size={4}>
+                          <Button size="small" icon={<EditOutlined />} onClick={() => startRenameStudent(student)}>
+                            重命名
+                          </Button>
+                          <Popconfirm
+                            title="删除孩子"
+                            description={`删除「${student.name}」前需先删除或转移名下的全部作业本。`}
+                            okText="删除"
+                            cancelText="取消"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => void removeStudent(student)}
+                          >
+                            <Button
+                              size="small"
+                              danger
+                              icon={<DeleteOutlined />}
+                              disabled={studentBusy || (bookCounts[student.id] ?? 0) > 0}
+                            >
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      </div>
+                    ),
+                  )}
+                  {loaded && !students.length && <Alert type="warning" showIcon={false} message="还没有孩子，先添加一个吧" />}
+                </div>
+
+                <div className="book-manage-create">
+                  <Select
+                    style={{ minWidth: 120 }}
+                    placeholder="归属孩子"
+                    value={newBookStudentId ?? undefined}
+                    onChange={(id) => setNewBookStudentId(id)}
+                    options={students.map((student) => ({ value: student.id, label: student.name }))}
+                  />
+                  <Input
                     value={newBookName}
-                    placeholder="输入孩子名称新建作业本，比如「大宝」"
+                    placeholder="输入作业本名称，比如「校内作业本」"
                     maxLength={20}
                     onChange={(e) => setNewBookName(e.target.value)}
                     onPressEnter={() => void createBook()}
                   />
-                  <Button type="primary" icon={<PlusOutlined />} loading={bookBusy} onClick={() => void createBook()}>
-                    新建
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    disabled={!students.length}
+                    loading={bookBusy}
+                    onClick={() => void createBook()}
+                  >
+                    新建作业本
                   </Button>
                 </div>
                 <div className="book-manage-list">
@@ -761,6 +1013,15 @@ export default function AdminApp() {
                     ) : (
                       <div key={book.id} className="book-manage-row">
                         <strong className="book-manage-name">{book.name}</strong>
+                        <Select
+                          size="small"
+                          style={{ minWidth: 96 }}
+                          value={book.studentId || undefined}
+                          placeholder="归属孩子"
+                          disabled={bookBusy || !students.length}
+                          onChange={(id) => void transferBook(book, id)}
+                          options={students.map((student) => ({ value: student.id, label: student.name }))}
+                        />
                         <span className="text-muted">创建于 {formatTime(book.createdAt)}</span>
                         <Space size={4}>
                           <Button size="small" icon={<EditOutlined />} onClick={() => startRename(book)}>
@@ -782,7 +1043,7 @@ export default function AdminApp() {
                       </div>
                     ),
                   )}
-                  {loaded && !books.length && <Alert type="warning" showIcon={false} message="还没有作业本，先新建一本吧" />}
+                  {loaded && !books.length && <Alert type="warning" showIcon={false} message="还没有作业本，给孩子建一本吧" />}
                   {books.length <= 1 && <span className="text-muted">仅剩一本时不可删除，避免孩子端无本可用。</span>}
                 </div>
               </div>

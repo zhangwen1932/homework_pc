@@ -1,9 +1,22 @@
 export type HomeworkStatus = 'todo' | 'doing' | 'paused' | 'done'
 
-/** 作业本（按孩子划分，一本对应一个孩子） */
+/** 完成方式：timed=家里计时完成（点开始→点完成），school=学校直接完成，untimed_home=家里未计时完成 */
+export type CompletionType = 'timed' | 'school' | 'untimed_home'
+
+/** 孩子（学生）：按人维度组织，便于后期按孩子分析学习情况 */
+export interface Student {
+  id: string
+  name: string
+  createdAt: number
+  updatedAt: number
+}
+
+/** 作业本（挂在孩子名下，一个孩子可有多本，如校内作业本、校外作业本） */
 export interface HomeworkBook {
   id: string
   name: string
+  /** 归属的孩子 id */
+  studentId?: string
   createdAt: number
   updatedAt: number
 }
@@ -31,6 +44,8 @@ export interface HomeworkItem {
   pausedSeconds?: number
   /** 完成时间（毫秒时间戳），状态流转到 done 时由后端记录 */
   completedAt?: number
+  /** 完成方式：家里计时（点开始后完成，自动判定）/ 学校完成 / 家里未计时（直接完成时弹窗选择） */
+  completionType?: CompletionType
   note?: string
   /** 作业内容图片（压缩后的 dataURL 数组，最多 9 张），点击可放大查看 */
   images?: string[]
