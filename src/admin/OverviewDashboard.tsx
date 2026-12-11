@@ -18,6 +18,8 @@ interface DailyRow {
   unverified: number
   /** 需跟进的作业条数，大于 0 时日期显示红点 */
   followUps: number
+  /** 当天被家长打回重做的次数合计 */
+  redos: number
   minutes: number
   doneRate: number
 }
@@ -87,6 +89,12 @@ function buildDailyColumns(onOpenDate: (date: string) => void): TableProps<Daily
     },
     { title: '进行中', dataIndex: 'doing' },
     { title: '待办', dataIndex: 'todo' },
+    {
+      title: '打回',
+      dataIndex: 'redos',
+      render: (_, row) =>
+        row.redos > 0 ? <Tag color="volcano" className="followup-tag">打回 {row.redos}</Tag> : 0,
+    },
     {
       title: '未核对',
       dataIndex: 'unverified',
@@ -171,10 +179,11 @@ interface OverviewDashboardProps {
 export default function OverviewDashboard({ studentName, items, loaded, onOpenDate, onSelectSubject }: OverviewDashboardProps) {
   const overview = useMemo(() => {
     const s = summarize(items)
-    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
+    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0)
     return {
       ...s,
       minutes,
+      redos: items.reduce((sum, item) => sum + (item.redoCount ?? 0), 0),
       doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
       /** 完成方式分布：家里计时 / 学校完成 / 家里未计时 */
       timed: items.filter((item) => item.completionType === 'timed').length,
@@ -205,7 +214,8 @@ export default function OverviewDashboard({ studentName, items, loaded, onOpenDa
           untimedHome: list.filter((item) => item.completionType === 'untimed_home').length,
           unverified: list.filter((item) => !item.verifiedAt).length,
           followUps: list.filter((item) => item.followUpAt).length,
-          minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+          redos: list.reduce((sum, item) => sum + (item.redoCount ?? 0), 0),
+          minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0),
           doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
         }
       })
@@ -265,6 +275,9 @@ export default function OverviewDashboard({ studentName, items, loaded, onOpenDa
             value={`${overview.timed} / ${overview.school} / ${overview.untimedHome}`}
             valueStyle={{ fontSize: 22 }}
           />
+        </div>
+        <div className="stat-card">
+          <Statistic title="打回重做" value={overview.redos} valueStyle={{ fontSize: 22 }} />
         </div>
         <div className="stat-card">
           <Statistic title="累计实际用时" value={overview.minutes ? humanizeMinutes(overview.minutes) : '—'} valueStyle={{ fontSize: 22 }} />

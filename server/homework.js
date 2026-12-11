@@ -59,7 +59,7 @@ function toDailySummary(date, bookId) {
     doing,
     todo,
     doneRate: items.length ? Math.round((done / items.length) * 100) : 0,
-    actualMinutes: items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+    actualMinutes: items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0),
     pending: items
       .filter((item) => item.status !== 'done')
       .map((item) => ({ id: item.id, subject: item.subject, title: item.title, status: item.status })),
@@ -317,7 +317,24 @@ export function homeworkRouter() {
 
     /** 状态流转时自动记录开始/完成/暂停时间（前端按钮与 AI 工具都走这里，计时规则保持一致） */
     const now = Date.now()
-    if (changes.status && changes.status !== existing.status) {
+    /**
+     * 家长打回重做：作业回到未完成列表（todo）；
+     * 本轮实际用时折入 redoMinutes 累计保留，计时相关状态清空，孩子重新完成后在原基础上叠加。
+     */
+    const isRedo = body.verifyAction === 'redo'
+    if (isRedo) {
+      changes.status = 'todo'
+      changes.verifiedAt = undefined
+      changes.redoCount = (existing.redoCount ?? 0) + 1
+      changes.redoAt = now
+      changes.redoMinutes = (existing.redoMinutes ?? 0) + (existing.actualMinutes ?? 0)
+      changes.actualMinutes = undefined
+      changes.startedAt = undefined
+      changes.completedAt = undefined
+      changes.pausedAt = undefined
+      changes.pausedSeconds = 0
+      changes.completionType = undefined
+    } else if (changes.status && changes.status !== existing.status) {
       if (changes.status === 'doing' && existing.status === 'paused' && existing.pausedAt) {
         // 从休息中继续：保留原始 startedAt（暂停前的已作业时长不能丢），
         // 只把刚结束的这段休息累计进暂停时长，总用时 = 完成时间 - 开始时间 - 暂停时长
@@ -341,10 +358,17 @@ export function homeworkRouter() {
         // 完成：记录完成时间；有开始时间且客户端没显式给实际用时 → 自动按差值推算（不足 1 分钟按 1 分钟），暂停时长要扣除
         changes.completedAt = now
         if (existing.status === 'paused') changes.pausedAt = undefined
-        if (existing.startedAt && body.actualMinutes === undefined) {
-          const pausedMs = (existing.pausedSeconds ?? 0) * 1000
-            + (existing.status === 'paused' && existing.pausedAt ? now - existing.pausedAt : 0)
-          changes.actualMinutes = Math.max(1, Math.round((now - existing.startedAt - pausedMs) / 60000))
+        if (body.actualMinutes === undefined) {
+          /** 打回重做后再完成：本轮推算用时叠加在打回前累计（redoMinutes）之上，计时在原来基础上增加 */
+          const redoBase = existing.redoMinutes ?? 0
+          if (existing.startedAt) {
+            const pausedMs = (existing.pausedSeconds ?? 0) * 1000
+              + (existing.status === 'paused' && existing.pausedAt ? now - existing.pausedAt : 0)
+            changes.actualMinutes = redoBase + Math.max(1, Math.round((now - existing.startedAt - pausedMs) / 60000))
+          } else if (redoBase) {
+            // 打回重做后未点开始的未计时完成：保留打回前的累计用时
+            changes.actualMinutes = redoBase
+          }
         }
         // 完成方式：点过开始（含休息中）→ 家里计时完成；没点开始的直接完成 → 按弹窗选择记录（学校完成/家里未计时完成）
         if (existing.startedAt) {
@@ -362,8 +386,10 @@ export function homeworkRouter() {
       }
     }
 
-    /** 家长核对：verified 为 true 记录核对时间，false 撤销核对 */
-    if (typeof body.verified === 'boolean') {
+    /** 家长核对：verifyAction=pass 核对通过（redo 已在上面处理）；verified=false 撤销核对 */
+    if (!isRedo && body.verifyAction === 'pass') {
+      changes.verifiedAt = now
+    } else if (typeof body.verified === 'boolean') {
       changes.verifiedAt = body.verified ? now : undefined
     }
 

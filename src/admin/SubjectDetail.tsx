@@ -1,11 +1,11 @@
 import { ArrowLeftOutlined } from '@ant-design/icons'
-import { Button, Image, Statistic, Table, Tag } from 'antd'
+import { Button, Dropdown, Image, Statistic, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useMemo } from 'react'
 import { humanizeMinutes } from '../lib/date'
 import { useCurrentBookId } from '../lib/store'
 import { COMPLETION_LABELS, COMPLETION_TAG_COLOR } from '../lib/tools'
-import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../types'
+import { homeworkDates, type HomeworkItem, type HomeworkStatus, type VerifyAction } from '../types'
 import MistakePanel from './MistakePanel'
 
 const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
@@ -31,8 +31,8 @@ interface SubjectDetailProps {
   bookName?: string
   /** 该学科（且限定日期）下的作业记录（已按当前作业本过滤） */
   items: HomeworkItem[]
-  /** 切换某条记录的家长核对状态 */
-  onToggleVerified: (item: HomeworkItem) => void
+  /** 家长核对：pass=核对通过 redo=打回重做（回到未完成，用时累计） undo=撤销核对 */
+  onVerify: (item: HomeworkItem, action: VerifyAction) => void
   /** 切换某条记录的「需跟进」标记 */
   onToggleFollowUp: (item: HomeworkItem) => void
   onBack: () => void
@@ -54,9 +54,9 @@ export interface ColumnOptions {
   onSelectSubject?: (subject: string) => void
 }
 
-/** 作业记录列定义（核对/跟进列依赖切换回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
+/** 作业记录列定义（核对/跟进列依赖核对回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
 export function buildColumns(
-  onToggleVerified: (item: HomeworkItem) => void,
+  onVerify: (item: HomeworkItem, action: VerifyAction) => void,
   onToggleFollowUp: (item: HomeworkItem) => void,
   showDateColumn: boolean,
   options?: ColumnOptions,
@@ -89,6 +89,11 @@ export function buildColumns(
         <div className="subject-item-title">
           {item.title}
           {item.followUpAt && <Tag color="red" className="followup-tag">需跟进</Tag>}
+          {item.redoCount ? (
+            <Tag color="volcano" className="followup-tag" title={`已被家长打回重做 ${item.redoCount} 次${item.status !== 'done' ? '，当前待重做' : ''}`}>
+              打回 {item.redoCount} 次
+            </Tag>
+          ) : null}
         </div>
         {item.note && <div className="subject-item-note">{item.note}</div>}
         {item.images?.length ? (
@@ -159,15 +164,39 @@ export function buildColumns(
   {
     title: '核对',
     dataIndex: 'verifiedAt',
-    width: 120,
-    render: (_, item) => (
-      <span className="subject-verify-cell">
-        <Tag color={item.verifiedAt ? 'success' : 'default'}>{item.verifiedAt ? '已核对' : '未核对'}</Tag>
-        <Button size="small" type="link" onClick={() => onToggleVerified(item)}>
-          {item.verifiedAt ? '撤销' : '核对'}
-        </Button>
-      </span>
-    ),
+    width: 130,
+    render: (_, item) => {
+      if (item.verifiedAt) {
+        return (
+          <span className="subject-verify-cell">
+            <Tag color="success">已核对</Tag>
+            <Button size="small" type="link" onClick={() => onVerify(item, 'undo')}>
+              撤销
+            </Button>
+          </span>
+        )
+      }
+      return (
+        <span className="subject-verify-cell">
+          <Tag color={item.redoCount ? 'warning' : 'default'}>{item.redoCount ? '待重做' : '未核对'}</Tag>
+          {/* 核对时二选一：通过，或打回重做（作业流转回未完成，计时在原基础上累计） */}
+          <Dropdown
+            menu={{
+              items: [
+                { key: 'pass', label: '✓ 核对通过' },
+                { key: 'redo', label: '↺ 打回重做', danger: true },
+              ],
+              onClick: ({ key }) => onVerify(item, key as VerifyAction),
+            }}
+            trigger={['click']}
+          >
+            <Button size="small" type="link">
+              核对
+            </Button>
+          </Dropdown>
+        </span>
+      )
+    },
   },
   {
     title: '跟进',
@@ -188,7 +217,7 @@ export default function SubjectDetail({
   date,
   bookName,
   items,
-  onToggleVerified,
+  onVerify,
   onToggleFollowUp,
   onBack,
 }: SubjectDetailProps) {
@@ -200,7 +229,7 @@ export default function SubjectDetail({
   const stat = useMemo(() => {
     const done = items.filter((item) => item.status === 'done').length
     const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
-    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
+    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0)
     const days = new Set(items.flatMap((item) => homeworkDates(item))).size
     return {
       total: items.length,
@@ -262,7 +291,7 @@ export default function SubjectDetail({
         <Table<HomeworkItem>
           size="small"
           rowKey="id"
-          columns={buildColumns(onToggleVerified, onToggleFollowUp, !date)}
+          columns={buildColumns(onVerify, onToggleFollowUp, !date)}
           dataSource={sorted}
           pagination={false}
           className="panel-table"

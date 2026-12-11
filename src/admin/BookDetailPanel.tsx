@@ -3,15 +3,15 @@ import type { TableProps } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDateLabel, humanizeMinutes, todayKey } from '../lib/date'
 import { buildColumns } from './SubjectDetail'
-import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../types'
+import { homeworkDates, type HomeworkItem, type HomeworkStatus, type VerifyAction } from '../types'
 
 interface BookDetailPanelProps {
   /** 当前选中的作业本名 */
   bookName?: string
   /** 当前作业本下的全部作业记录 */
   items: HomeworkItem[]
-  /** 切换某条记录的家长核对状态 */
-  onToggleVerified: (item: HomeworkItem) => void
+  /** 家长核对动作：pass=核对通过，redo=打回重做，undo=撤销核对 */
+  onVerify: (item: HomeworkItem, action: VerifyAction) => void
   /** 切换某条记录的「需跟进」标记 */
   onToggleFollowUp: (item: HomeworkItem) => void
   /** 点学科进入单科详情页（只看本子内的数据） */
@@ -28,6 +28,7 @@ interface BookStat {
   days: number
   unverified: number
   followUps: number
+  redos: number
 }
 
 const STATUS_FILTER_OPTIONS: Array<{ value: HomeworkStatus | 'all'; label: string }> = [
@@ -42,7 +43,7 @@ const STATUS_FILTER_OPTIONS: Array<{ value: HomeworkStatus | 'all'; label: strin
 export default function BookDetailPanel({
   bookName,
   items,
-  onToggleVerified,
+  onVerify,
   onToggleFollowUp,
   onSelectSubject,
 }: BookDetailPanelProps) {
@@ -61,10 +62,11 @@ export default function BookDetailPanel({
       doing,
       todo: items.length - done - doing,
       doneRate: items.length ? Math.round((done / items.length) * 100) : 0,
-      minutes: items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+      minutes: items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0),
       days: new Set(items.flatMap((item) => homeworkDates(item))).size,
       unverified: items.filter((item) => item.status === 'done' && !item.verifiedAt).length,
       followUps: items.filter((item) => item.followUpAt).length,
+      redos: items.reduce((sum, item) => sum + (item.redoCount ?? 0), 0),
     }
   }, [items])
 
@@ -103,7 +105,7 @@ export default function BookDetailPanel({
   )
 
   /** 明细已按日期收敛到单天，日期列冗余可隐藏 */
-  const columns: TableProps<HomeworkItem>['columns'] = buildColumns(onToggleVerified, onToggleFollowUp, false, {
+  const columns: TableProps<HomeworkItem>['columns'] = buildColumns(onVerify, onToggleFollowUp, false, {
     showSubjectColumn: true,
     showCompletionColumn: true,
     onSelectSubject,
@@ -140,6 +142,9 @@ export default function BookDetailPanel({
         </div>
         <div className="stat-card">
           <Statistic title="需跟进" value={stat.followUps} valueStyle={{ fontSize: 22 }} />
+        </div>
+        <div className="stat-card">
+          <Statistic title="打回重做" value={stat.redos} valueStyle={{ fontSize: 22 }} />
         </div>
         <div className="stat-card">
           <Statistic title="累计实际用时" value={stat.minutes ? humanizeMinutes(stat.minutes) : '—'} valueStyle={{ fontSize: 22 }} />

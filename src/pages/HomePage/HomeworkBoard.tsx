@@ -140,7 +140,7 @@ export default function HomeworkBoard({
 }: HomeworkBoardProps) {
   const done = items.filter((item) => item.status === 'done').length
   const rate = items.length ? Math.round((done / items.length) * 100) : 0
-  const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
+  const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0)
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
 
@@ -216,6 +216,8 @@ export default function HomeworkBoard({
 
   /** 点横幅定位后要高亮的卡片 */
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  /** 当前激活的学科 tab：卡片按学科放在 Tabs 里，antd 未激活过的面板不挂载 DOM，定位前必须先切过去 */
+  const [activeTab, setActiveTab] = useState<string>()
 
   /** 目标卡片渲染出来后平滑滚动到它，随后自动解除高亮 */
   useEffect(() => {
@@ -225,13 +227,14 @@ export default function HomeworkBoard({
     node.scrollIntoView({ behavior: 'smooth', block: 'center' })
     const timer = setTimeout(() => setHighlightId(null), 2400)
     return () => clearTimeout(timer)
-  }, [highlightId, items])
+  }, [highlightId, items, activeTab])
 
-  /** 点「正在进行」横幅：切到该作业所在的本子和日期，并高亮对应卡片 */
+  /** 点「正在进行」横幅：切到该作业所在的本子、日期和学科 tab，并高亮对应卡片 */
   const focusDoingItem = () => {
     if (!doingItem) return
     if (doingItem.bookId && doingItem.bookId !== currentBookId) bookStore.select(doingItem.bookId)
     if (doingItem.date !== dateKey) onShiftDate(dayjs(doingItem.date).diff(dayjs(dateKey), 'day'))
+    setActiveTab(doingItem.subject)
     setHighlightId(doingItem.id)
   }
 
@@ -328,6 +331,12 @@ export default function HomeworkBoard({
     else groups.set(item.subject, [item])
   }
 
+  /** 切本子/日期后原学科可能不存在了：激活 tab 不在 groups 里时回落到第一个学科，避免面板空白 */
+  const firstSubject = [...groups.keys()][0]
+  useEffect(() => {
+    if (activeTab && !groups.has(activeTab)) setActiveTab(firstSubject)
+  }, [activeTab, firstSubject, groups])
+
   return (
     <section className="panel board-panel">
       <header className="panel-head">
@@ -421,7 +430,7 @@ export default function HomeworkBoard({
             {doingItem.status === 'paused' ? '本次休息' : '已用时'}{' '}
             <ElapsedTimer
               startedAt={doingItem.startedAt ?? doingItem.updatedAt}
-              baseMinutes={doingItem.actualMinutes}
+              baseMinutes={doingItem.actualMinutes ?? doingItem.redoMinutes}
               pausedAt={doingItem.pausedAt}
               pausedSeconds={doingItem.pausedSeconds}
             />
@@ -445,6 +454,8 @@ export default function HomeworkBoard({
         ) : (
           <Tabs
             className="board-tabs"
+            activeKey={activeTab}
+            onChange={setActiveTab}
             items={Array.from(groups, ([subject, group]) => {
               /** 该学科未完成数，用角标挂在 tab 文字右上角 */
               const pending = group.filter((item) => item.status !== 'done').length
@@ -484,6 +495,16 @@ export default function HomeworkBoard({
                     ) : null}
                     <div className="card-meta">
                       <Tag color={STATUS_TAG_COLOR[item.status]}>{STATUS_LABELS[item.status]}</Tag>
+                      {/* 被家长打回重做：显示打回标记，提示需重做后再交给家长核对 */}
+                      {item.redoCount ? (
+                        <Tag
+                          color="volcano"
+                          className="followup-tag"
+                          title={`被家长打回重做 ${item.redoCount} 次${item.status !== 'done' ? '，需重做完成后再交家长核对' : ''}`}
+                        >
+                          打回 {item.redoCount} 次
+                        </Tag>
+                      ) : null}
                       {item.completionType ? (
                         <Tag color={COMPLETION_TAG_COLOR[item.completionType]}>{COMPLETION_LABELS[item.completionType]}</Tag>
                       ) : null}
@@ -494,7 +515,12 @@ export default function HomeworkBoard({
                         </Tag>
                       ) : null}
                       {item.estimatedMinutes ? <span>预计 {humanizeMinutes(item.estimatedMinutes)}</span> : null}
-                      {item.actualMinutes ? <span>实际 {humanizeMinutes(item.actualMinutes)}</span> : null}
+                      {/* 已完成显示总用时；打回待重做时显示打回前累计用时，提醒计时会在原基础上累加 */}
+                      {item.actualMinutes ? (
+                        <span>实际 {humanizeMinutes(item.actualMinutes)}</span>
+                      ) : item.redoMinutes ? (
+                        <span>累计 {humanizeMinutes(item.redoMinutes)}</span>
+                      ) : null}
                       <RestTime pausedAt={item.pausedAt} pausedSeconds={item.pausedSeconds} />
                       {item.note ? <span className="card-note">{item.note}</span> : null}
                     </div>

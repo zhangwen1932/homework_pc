@@ -4,7 +4,7 @@ import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { bookStore, useBooks, useCurrentBookId, useCurrentStudentId, useStudents } from '../lib/store'
 import { COMPLETION_LABELS, COMPLETION_TAG_COLOR } from '../lib/tools'
-import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus, type Student } from '../types'
+import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus, type Student, type VerifyAction } from '../types'
 import BookDetailPanel from './BookDetailPanel'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
@@ -224,19 +224,38 @@ export default function AdminApp() {
     }
   }, [])
 
-  /** 家长核对作业：切换某条记录的已核对状态（详情页作业记录表「核对」按钮） */
-  const toggleVerified = async (item: HomeworkItem) => {
+  /**
+   * 家长核对作业（详情页作业记录表「核对」按钮）：
+   * pass=核对通过；redo=打回重做（作业流转回未完成列表，计时在原基础上累计）；
+   * 已核对状态下 action=undo 表示撤销核对。
+   */
+  const verifyHomework = async (item: HomeworkItem, action: VerifyAction) => {
+    const isRedo = action === 'redo'
     try {
       const res = await fetch(`${API_BASE}/api/homework/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ verified: !item.verifiedAt }),
+        body: JSON.stringify(
+          isRedo
+            ? { verifyAction: 'redo' }
+            : action === 'undo'
+              ? { verified: false }
+              : { verifyAction: 'pass' },
+        ),
       })
-      if (!res.ok) throw new Error('接口请求失败')
+      if (!res.ok) {
+        // 透传服务端返回的具体错误信息，便于定位（如数据异常、权限问题等）
+        const json = (await res.json().catch(() => null)) as { message?: string } | null
+        throw new Error(json?.message || '接口请求失败')
+      }
       const json = (await res.json()) as { item?: HomeworkItem }
       if (!json.item) throw new Error('返回数据异常')
       setItems((prev) => prev.map((it) => (it.id === item.id ? json.item! : it)))
-      message.success(json.item.verifiedAt ? '已标记为核对完成' : '已撤销核对')
+      if (isRedo) {
+        message.warning(`已打回重做，作业回到未完成列表（第 ${json.item.redoCount ?? 1} 次打回）`)
+      } else {
+        message.success(json.item.verifiedAt ? '已标记为核对完成' : '已撤销核对')
+      }
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err))
     }
@@ -606,7 +625,7 @@ export default function AdminApp() {
             (item) =>
               item.subject === activeSubject && (!activeDate || homeworkDates(item).includes(activeDate)),
           )}
-          onToggleVerified={toggleVerified}
+          onVerify={verifyHomework}
           onToggleFollowUp={toggleFollowUp}
           onBack={() => setActiveSubject(null)}
         />
@@ -687,7 +706,7 @@ export default function AdminApp() {
               <BookDetailPanel
                 bookName={currentBookName}
                 items={viewItems}
-                onToggleVerified={toggleVerified}
+                onVerify={verifyHomework}
                 onToggleFollowUp={toggleFollowUp}
                 onSelectSubject={setActiveSubject}
               />

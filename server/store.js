@@ -141,6 +141,17 @@ if (!homeworkColumns.includes('completion_type')) {
   db.exec('ALTER TABLE homework ADD COLUMN completion_type TEXT')
 }
 
+/** 旧库迁移：homework 表补打回重做列（redo_count=被打回次数 redo_minutes=打回前累计用时 redo_at=最近打回时间） */
+if (!homeworkColumns.includes('redo_count')) {
+  db.exec('ALTER TABLE homework ADD COLUMN redo_count INTEGER')
+}
+if (!homeworkColumns.includes('redo_minutes')) {
+  db.exec('ALTER TABLE homework ADD COLUMN redo_minutes INTEGER')
+}
+if (!homeworkColumns.includes('redo_at')) {
+  db.exec('ALTER TABLE homework ADD COLUMN redo_at INTEGER')
+}
+
 /** 旧库迁移：book 表补 student_id 列（孩子维度：一个孩子可有多本作业本） */
 const bookColumns = db.prepare('PRAGMA table_info(book)').all().map((col) => col.name)
 if (!bookColumns.includes('student_id')) {
@@ -212,6 +223,9 @@ function toItem(row) {
     pausedSeconds: row.paused_seconds ?? undefined,
     completedAt: row.completed_at ?? undefined,
     completionType: row.completion_type ?? undefined,
+    redoCount: row.redo_count ?? undefined,
+    redoMinutes: row.redo_minutes ?? undefined,
+    redoAt: row.redo_at ?? undefined,
     note: row.note ?? undefined,
     images: parseImageColumn(row.images),
     verifiedAt: row.verified_at ?? undefined,
@@ -254,6 +268,9 @@ const PATCHABLE = {
   pausedSeconds: 'paused_seconds',
   completedAt: 'completed_at',
   completionType: 'completion_type',
+  redoCount: 'redo_count',
+  redoMinutes: 'redo_minutes',
+  redoAt: 'redo_at',
   note: 'note',
   images: 'images',
   reviewImages: 'review_images',
