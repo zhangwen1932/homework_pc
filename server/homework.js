@@ -186,7 +186,7 @@ export function booksRouter() {
 export function homeworkRouter() {
   const router = Router()
 
-  /** GET /api/homework?date=&bookId=：查某本作业本某天数据；不带 date 时带 bookId 返回该本全部数据（家长端统计卡），否则返回全部（管理员） */
+  /** GET /api/homework?date=&bookId=&studentId=：查数据；带 studentId 返回该孩子全部作业本数据（家长端每日概览），带 bookId 返回该本全部数据，不带参数返回全部（管理员） */
   router.get('/', (req, res) => {
     const date = req.query.date
     if (typeof date === 'string' && date) {
@@ -200,6 +200,11 @@ export function homeworkRouter() {
         return
       }
       res.json({ ok: true, date, items: homeworkStore.getByDate(date, book.id) })
+      return
+    }
+    const studentId = typeof req.query.studentId === 'string' ? req.query.studentId : ''
+    if (studentId) {
+      res.json({ ok: true, data: homeworkStore.getByStudent(studentId) })
       return
     }
     const book = findBook(req.query.bookId)

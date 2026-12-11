@@ -4,6 +4,7 @@ import type { TableProps } from 'antd'
 import { useMemo } from 'react'
 import { humanizeMinutes } from '../lib/date'
 import { useCurrentBookId } from '../lib/store'
+import { COMPLETION_LABELS, COMPLETION_TAG_COLOR } from '../lib/tools'
 import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../types'
 import MistakePanel from './MistakePanel'
 
@@ -43,14 +44,42 @@ function formatClock(ts: number) {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 作业记录表列的额外开关（作业本明细视图需要学科/完成方式列与学科跳转） */
+export interface ColumnOptions {
+  /** 是否展示学科列 */
+  showSubjectColumn?: boolean
+  /** 是否展示完成方式列 */
+  showCompletionColumn?: boolean
+  /** 传入后学科可点击跳转到单科详情 */
+  onSelectSubject?: (subject: string) => void
+}
+
 /** 作业记录列定义（核对/跟进列依赖切换回调，需在组件内构建；单日视图下日期列冗余可隐藏） */
-function buildColumns(
+export function buildColumns(
   onToggleVerified: (item: HomeworkItem) => void,
   onToggleFollowUp: (item: HomeworkItem) => void,
   showDateColumn: boolean,
+  options?: ColumnOptions,
 ): TableProps<HomeworkItem>['columns'] {
   return [
     ...(showDateColumn ? [{ title: '日期', dataIndex: 'date', width: 110 }] : []),
+    ...(options?.showSubjectColumn
+      ? [
+          {
+            title: '学科',
+            dataIndex: 'subject',
+            width: 90,
+            render: (subject: string) =>
+              options?.onSelectSubject ? (
+                <Button size="small" type="link" onClick={() => options.onSelectSubject?.(subject)}>
+                  {subject}
+                </Button>
+              ) : (
+                <Tag>{subject}</Tag>
+              ),
+          },
+        ]
+      : []),
   {
     title: '作业内容',
     dataIndex: 'title',
@@ -98,6 +127,17 @@ function buildColumns(
     width: 90,
     render: (status: HomeworkStatus) => <Tag color={STATUS_TAG_COLOR[status]}>{STATUS_TEXT[status]}</Tag>,
   },
+  ...(options?.showCompletionColumn
+    ? [
+        {
+          title: '完成方式',
+          dataIndex: 'completionType',
+          width: 100,
+          render: (type: HomeworkItem['completionType']) =>
+            type ? <Tag color={COMPLETION_TAG_COLOR[type]}>{COMPLETION_LABELS[type]}</Tag> : '—',
+        },
+      ]
+    : []),
   {
     title: '预计用时',
     width: 90,

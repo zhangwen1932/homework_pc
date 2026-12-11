@@ -1,18 +1,20 @@
-import { BookOutlined, CalendarOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Input, Popconfirm, Progress, Select, Space, Statistic, Table, Tag } from 'antd'
+import { BookOutlined, CalendarOutlined, DeleteOutlined, EditOutlined, FolderOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Form, Input, Popconfirm, Select, Space, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { bookStore, useBooks, useCurrentBookId, useCurrentStudentId, useStudents } from '../lib/store'
 import { COMPLETION_LABELS, COMPLETION_TAG_COLOR } from '../lib/tools'
 import { homeworkDates, type HomeworkBook, type HomeworkItem, type HomeworkStatus, type Student } from '../types'
+import BookDetailPanel from './BookDetailPanel'
 import LoginForm from './LoginForm'
 import type { Me } from './LoginForm'
 import DayDetail from './DayDetail'
 import MistakeBook from './MistakeBook'
+import OverviewDashboard from './OverviewDashboard'
 import SubjectDetail from './SubjectDetail'
 
-/** 家长模式右侧菜单的视图 */
-type ParentView = 'overview' | 'mistakes'
+/** 家长模式右侧菜单的视图；books = 按作业本查看（左侧子菜单里选具体本子） */
+type ParentView = 'overview' | 'mistakes' | 'books'
 
 /** 开发期直连后端(5173 → 3001，后端已开 CORS)；生产环境同源部署走相对路径 */
 const API_BASE = import.meta.env.DEV ? 'http://localhost:3001' : ''
@@ -45,126 +47,11 @@ const STATUS_TEXT: Record<HomeworkStatus, string> = {
   done: '已完成',
 }
 
-interface DailyRow {
-  date: string
-  total: number
-  done: number
-  doing: number
-  todo: number
-  /** 完成方式分布：家里计时 / 学校完成 / 家里未计时 */
-  timed: number
-  school: number
-  untimedHome: number
-  unverified: number
-  /** 需跟进的作业条数，大于 0 时日期显示红点 */
-  followUps: number
-  minutes: number
-  doneRate: number
-}
-
-interface SubjectRow {
-  subject: string
-  total: number
-  done: number
-  minutes: number
-}
-
-function summarize(items: HomeworkItem[]) {
-  const done = items.filter((item) => item.status === 'done').length
-  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
-  return { total: items.length, done, doing, todo: items.length - done - doing }
-}
-
-function formatMinutes(minutes: number) {
-  if (!minutes) return '—'
-  if (minutes < 60) return `${minutes} 分钟`
-  const rest = minutes % 60
-  return rest ? `${Math.floor(minutes / 60)} 小时 ${rest} 分` : `${Math.floor(minutes / 60)} 小时`
-}
-
-function formatTime(ts: number) {
+/** 时间戳 → 展示文本，例如 2025-09-15 10:30 */
+function formatTime(ts: number): string {
   const d = new Date(ts)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function groupBy(items: HomeworkItem[], key: (item: HomeworkItem) => string) {
-  const map = new Map<string, HomeworkItem[]>()
-  for (const item of items) {
-    const group = key(item)
-    const list = map.get(group)
-    if (list) list.push(item)
-    else map.set(group, [item])
-  }
-  return map
-}
-
-function buildDailyColumns(onOpenDate: (date: string) => void): TableProps<DailyRow>['columns'] {
-  return [
-    {
-      title: '日期',
-      dataIndex: 'date',
-      render: (_, row) => (
-        <span className="date-cell">
-          {row.date}
-          {row.followUps > 0 && (
-            <span className="date-dot" title={`当天有 ${row.followUps} 项作业需跟进`} />
-          )}
-        </span>
-      ),
-    },
-    { title: '总数', dataIndex: 'total' },
-    { title: '完成', dataIndex: 'done' },
-    {
-      title: '完成方式',
-      dataIndex: 'timed',
-      render: (_, row) => {
-        const marked = row.timed + row.school + row.untimedHome
-        if (!row.done || !marked) return '—'
-        return (
-          <span className="cell-completion">
-            {row.timed > 0 && <Tag color="green">计时 {row.timed}</Tag>}
-            {row.school > 0 && <Tag color="geekblue">学校 {row.school}</Tag>}
-            {row.untimedHome > 0 && <Tag color="gold">未计时 {row.untimedHome}</Tag>}
-          </span>
-        )
-      },
-    },
-    { title: '进行中', dataIndex: 'doing' },
-    { title: '待办', dataIndex: 'todo' },
-    {
-      title: '未核对',
-      dataIndex: 'unverified',
-      render: (_, row) =>
-        row.unverified > 0 ? <span className="cell-unverified">{row.unverified}</span> : row.unverified,
-    },
-    {
-      title: '完成率',
-      dataIndex: 'doneRate',
-      render: (_, row) => (
-        <div className="bar-cell">
-          <Progress
-            percent={row.doneRate}
-            size="small"
-            showInfo={false}
-            strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
-            style={{ width: 90, marginInlineEnd: 8 }}
-          />
-          {row.doneRate}%
-        </div>
-      ),
-    },
-    { title: '实际用时', dataIndex: 'minutes', render: (minutes: number) => formatMinutes(minutes) },
-    {
-      title: '操作',
-      width: 80,
-      render: (_, row) => (
-        <Button size="small" type="link" onClick={() => onOpenDate(row.date)}>
-          详情
-        </Button>
-      ),
-    },
-  ]
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 interface RecentRow extends HomeworkItem {}
@@ -256,17 +143,17 @@ export default function AdminApp() {
   /** 家长模式右侧菜单当前视图（每日概览 / 错题本） */
   const [parentView, setParentView] = useState<ParentView>('overview')
 
-  /** 家长模式（免登录）：统计卡跟随当前作业本，切换本子后重新拉取该书数据 */
+  /** 家长模式（免登录）：统计卡跟随当前孩子，汇总孩子全部作业本的数据，切换孩子后重新拉取 */
   useEffect(() => {
-    if (me?.role === 'admin' || !currentBookId) return
-    fetch(`${API_BASE}/api/homework?bookId=${encodeURIComponent(currentBookId)}`)
+    if (me?.role === 'admin' || !currentStudentId) return
+    fetch(`${API_BASE}/api/homework?studentId=${encodeURIComponent(currentStudentId)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('接口请求失败')
         setItems(flattenHomework((await res.json()) as { data?: HomeworkItem[] | Record<string, HomeworkItem[]> }))
         setError('')
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-  }, [me, currentBookId])
+  }, [me, currentStudentId])
 
   const load = useCallback(async (isAdmin: boolean) => {
     try {
@@ -618,66 +505,27 @@ export default function AdminApp() {
     [load, message, students],
   )
 
-  const overview = useMemo(() => {
-    const s = summarize(items)
-    const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0)
-    return {
-      ...s,
-      /** 跨天作业的每个归属日期都算一天 */
-      days: new Set(items.flatMap((item) => homeworkDates(item))).size,
-      minutes,
-      doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
-      /** 完成方式分布：家里计时 / 学校完成 / 家里未计时 */
-      timed: items.filter((item) => item.completionType === 'timed').length,
-      school: items.filter((item) => item.completionType === 'school').length,
-      untimedHome: items.filter((item) => item.completionType === 'untimed_home').length,
-    }
-  }, [items])
-
-  const dailyRows = useMemo<DailyRow[]>(() => {
-    /** 按归属日期分组：跨天作业（周末作业等）计入它安排的每一天 */
-    const byDate = new Map<string, HomeworkItem[]>()
-    for (const item of items) {
-      for (const date of homeworkDates(item)) {
-        const list = byDate.get(date)
-        if (list) list.push(item)
-        else byDate.set(date, [item])
-      }
-    }
-    return [...byDate.entries()]
-      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-      .map(([date, list]) => {
-        const s = summarize(list)
-        return {
-          date,
-          ...s,
-          timed: list.filter((item) => item.completionType === 'timed').length,
-          school: list.filter((item) => item.completionType === 'school').length,
-          untimedHome: list.filter((item) => item.completionType === 'untimed_home').length,
-          unverified: list.filter((item) => !item.verifiedAt).length,
-          followUps: list.filter((item) => item.followUpAt).length,
-          minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
-          doneRate: s.total ? Math.round((s.done / s.total) * 100) : 0,
-        }
-      })
-  }, [items])
-
-  const subjectRows = useMemo<SubjectRow[]>(
-    () =>
-      [...groupBy(items, (item) => item.subject).entries()]
-        .map(([subject, list]) => ({
-          subject,
-          total: list.length,
-          done: list.filter((item) => item.status === 'done').length,
-          minutes: list.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
-        }))
-        .sort((a, b) => b.total - a.total),
-    [items],
+  /** 视图数据源：每日概览按孩子全部作业本汇总，「作业本」视图只看当前选中的本子 */
+  const viewItems = useMemo<HomeworkItem[]>(
+    () => (parentView === 'books' && currentBookId ? items.filter((item) => item.bookId === currentBookId) : items),
+    [parentView, currentBookId, items],
   )
 
   const recentItems = useMemo<RecentRow[]>(
     () => [...items].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20),
     [items],
+  )
+
+  /** 当前孩子名下的作业本（家长端左侧「作业本」子菜单，动态数据） */
+  const studentBooks = useMemo<HomeworkBook[]>(
+    () => switchableBooks.filter((book) => book.studentId === currentStudentId),
+    [switchableBooks, currentStudentId],
+  )
+
+  /** 当前选中的作业本名（books 视图副标题等处展示） */
+  const currentBookName = useMemo(
+    () => switchableBooks.find((book) => book.id === currentBookId)?.name,
+    [switchableBooks, currentBookId],
   )
 
   /** 渲染门控：默认家长模式免登录直进；点「管理端」入口并登录成功后才显示管理端 */
@@ -722,20 +570,6 @@ export default function AdminApp() {
                 }}
                 options={switchableStudents.map((student) => ({ value: student.id, label: student.name }))}
               />
-              <span className="text-muted">作业本</span>
-              <Select
-                size="small"
-                style={{ minWidth: 130 }}
-                placeholder="选择作业本"
-                value={currentBookId || undefined}
-                onChange={(id) => {
-                  bookStore.select(id)
-                  setActiveDate(null)
-                }}
-                options={switchableBooks
-                  .filter((book) => book.studentId === currentStudentId)
-                  .map((book) => ({ value: book.id, label: book.name }))}
-              />
             </Space>
           )}
           {isAdmin && (
@@ -768,7 +602,7 @@ export default function AdminApp() {
           subject={activeSubject}
           date={activeDate ?? undefined}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
-          items={items.filter(
+          items={viewItems.filter(
             (item) =>
               item.subject === activeSubject && (!activeDate || homeworkDates(item).includes(activeDate)),
           )}
@@ -782,7 +616,7 @@ export default function AdminApp() {
         <DayDetail
           date={activeDate}
           bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}
-          items={items.filter((item) => homeworkDates(item).includes(activeDate))}
+          items={viewItems.filter((item) => homeworkDates(item).includes(activeDate))}
           onSelectSubject={(subject) => setActiveSubject(subject)}
           onBack={() => setActiveDate(null)}
         />
@@ -807,86 +641,58 @@ export default function AdminApp() {
               <BookOutlined />
               <span>错题本</span>
             </button>
+            <button
+              type="button"
+              className={parentView === 'books' ? 'parent-menu-item active' : 'parent-menu-item'}
+              onClick={() => setParentView('books')}
+            >
+              <FolderOutlined />
+              <span>作业本</span>
+            </button>
+            {/* 作业本子菜单：动态数据，当前孩子名下有几个本子就展示几项 */}
+            <div className="parent-menu-sub">
+              {studentBooks.map((book) => (
+                <button
+                  key={book.id}
+                  type="button"
+                  className={parentView === 'books' && currentBookId === book.id ? 'parent-menu-sub-item active' : 'parent-menu-sub-item'}
+                  onClick={() => {
+                    if (currentBookId !== book.id) {
+                      bookStore.select(book.id)
+                      setActiveDate(null)
+                      setActiveSubject(null)
+                    }
+                    setParentView('books')
+                  }}
+                >
+                  {book.name}
+                </button>
+              ))}
+              {studentBooks.length === 0 && <div className="parent-menu-sub-empty">暂无作业本</div>}
+            </div>
           </nav>
 
           <div className="parent-main">
-            {parentView === 'overview' ? (
-              <>
-                <section className="stat-cards">
-                  <div className="stat-card">
-                    <Statistic title="总记录数" value={overview.total} valueStyle={{ fontSize: 22 }} />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic title="覆盖天数" value={overview.days} valueStyle={{ fontSize: 22 }} />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic title="总体完成率" value={overview.doneRate} suffix="%" valueStyle={{ fontSize: 22 }} />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic title="已完成" value={overview.done} valueStyle={{ fontSize: 22 }} />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic title="待办" value={overview.todo} valueStyle={{ fontSize: 22 }} />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic
-                      title="完成方式（计时/学校/未计时）"
-                      value={`${overview.timed} / ${overview.school} / ${overview.untimedHome}`}
-                      valueStyle={{ fontSize: 22 }}
-                    />
-                  </div>
-                  <div className="stat-card">
-                    <Statistic title="累计实际用时" value={formatMinutes(overview.minutes)} valueStyle={{ fontSize: 22 }} />
-                  </div>
-                </section>
-
-                <main className="admin-grid">
-                  <section className="panel">
-                    <div className="panel-head">
-                      <h2>每日概览</h2>
-                      <p className="panel-sub">当前作业本按日期统计作业完成情况，点「详情」查看当天各科情况</p>
-                    </div>
-                    <Table<DailyRow>
-                      size="small"
-                      rowKey="date"
-                      columns={buildDailyColumns((date) => setActiveDate(date))}
-                      dataSource={dailyRows}
-                      loading={!loaded}
-                      pagination={false}
-                      className="panel-table"
-                    />
-                  </section>
-
-                  <section className="panel">
-                    <div className="panel-head">
-                      <h2>学科分布</h2>
-                      <p className="panel-sub">当前作业本各学科任务量与用时</p>
-                    </div>
-                    <div className="subject-list">
-                      {subjectRows.map((row) => {
-                        const percent = overview.total ? Math.round((row.total / overview.total) * 100) : 0
-                        return (
-                          <div key={row.subject} className="subject-row">
-                            <div className="subject-row-head">
-                              <strong>{row.subject}</strong>
-                              <span>
-                                {row.total} 项 · 完成 {row.done} · {formatMinutes(row.minutes)}
-                              </span>
-                            </div>
-                            <Progress
-                              percent={percent}
-                              size="small"
-                              strokeColor={{ '0%': '#6366f1', '100%': '#10b981' }}
-                            />
-                          </div>
-                        )
-                      })}
-                      {loaded && !subjectRows.length && <Alert type="info" showIcon={false} message="暂无数据" />}
-                    </div>
-                  </section>
-                </main>
-              </>
-            ) : (
+            {/* 每日概览：孩子维度 dashboard（汇总全部本子，预留图表位）；作业本：单本精细明细；错题本独立视图 */}
+            {parentView === 'overview' && (
+              <OverviewDashboard
+                studentName={switchableStudents.find((student) => student.id === currentStudentId)?.name}
+                items={items}
+                loaded={loaded}
+                onOpenDate={setActiveDate}
+                onSelectSubject={setActiveSubject}
+              />
+            )}
+            {parentView === 'books' && (
+              <BookDetailPanel
+                bookName={currentBookName}
+                items={viewItems}
+                onToggleVerified={toggleVerified}
+                onToggleFollowUp={toggleFollowUp}
+                onSelectSubject={setActiveSubject}
+              />
+            )}
+            {parentView === 'mistakes' && (
               <MistakeBook
                 bookId={currentBookId ?? ''}
                 bookName={switchableBooks.find((book) => book.id === currentBookId)?.name}

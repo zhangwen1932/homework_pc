@@ -285,6 +285,18 @@ export const homeworkStore = {
     return grouped
   },
 
+  /** 某个孩子全部作业本的数据按归属日期分组（家长端「每日概览」按孩子维度汇总统计） */
+  getByStudent(studentId) {
+    const bookIds = new Set(bookStore.getByStudent(studentId).map((book) => book.id))
+    const grouped = {}
+    for (const row of allStmt.iterate()) {
+      const item = toItem(row)
+      if (!bookIds.has(item.bookId)) continue
+      for (const date of itemDates(item)) (grouped[date] ??= []).push(item)
+    }
+    return grouped
+  },
+
   /** 某本作业本里处于「进行中/暂停中」的全部记录（同一本子同时只允许一条，暂停也算占用名额） */
   findDoingByBook(bookId) {
     const out = []

@@ -378,11 +378,28 @@ body {
 
   .parent-menu {
     flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .parent-menu-item {
     flex: 1;
     justify-content: center;
+  }
+
+  /* 横排时子菜单整体换行铺开 */
+  .parent-menu-sub {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+    padding-left: 0;
+    border-left: none;
+    border-top: 2px solid var(--border);
+    padding-top: 6px;
+  }
+
+  .parent-menu-sub-item {
+    flex: 1;
+    text-align: center;
   }
 
   .mistake-row {
@@ -449,6 +466,49 @@ body {
   font-size: 15px;
 }
 
+/* 「作业本」的动态子菜单：当前孩子名下的作业本列表 */
+.parent-menu-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+.parent-menu-sub-item {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted, #6b7280);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.2s, color 0.2s;
+}
+
+.parent-menu-sub-item:hover {
+  background: #f3f4f8;
+  color: var(--text);
+}
+
+.parent-menu-sub-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.parent-menu-sub-empty {
+  padding: 6px 10px;
+  color: var(--text-muted, #9ca3af);
+  font-size: 12px;
+}
+
 /* ---------- 错题本 ---------- */
 
 .mistake-body {
@@ -505,6 +565,152 @@ body {
 }
 
 .mistake-row > .ant-btn {
+  flex-shrink: 0;
+}
+
+/* ---------- 每日概览 Dashboard（趋势图 / 完成方式分布） ---------- */
+
+.trend-body {
+  padding: 16px 18px;
+}
+
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+/* 窄屏两张趋势图上下排 */
+@media (max-width: 980px) {
+  .trend-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.chart-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chart-block-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 150px;
+  padding: 4px 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.chart-bar-slot {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.chart-bar {
+  width: 100%;
+  min-height: 4px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #6366f1, #10b981);
+  transition: height 0.25s;
+}
+
+.chart-bar.empty {
+  background: #e5e8f0;
+}
+
+.chart-x-labels {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chart-x-labels span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 完成方式分布：横向占比条 + 图例 */
+.completion-mix {
+  margin-top: 18px;
+}
+
+.completion-mix-bar {
+  display: flex;
+  height: 14px;
+  margin-top: 10px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f1f2f7;
+}
+
+.completion-mix-bar > div {
+  height: 100%;
+}
+
+.completion-mix-empty {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.completion-mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+/* dashboard 里「每日概览」表格横跨整个网格 */
+.admin-grid .span-all {
+  grid-column: 1 / -1;
+}
+
+/* ---------- 作业本精细明细（BookDetailPanel） ---------- */
+
+.book-detail-head {
+  padding: 15px 18px;
+  margin-bottom: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.book-detail-head h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+/* 明细表头右侧的学科/状态筛选 */
+.book-filters {
+  display: flex;
+  gap: 8px;
   flex-shrink: 0;
 }
 
