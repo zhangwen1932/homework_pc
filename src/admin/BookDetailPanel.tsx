@@ -1,7 +1,7 @@
 import { Alert, Select, Statistic, Table } from 'antd'
 import type { TableProps } from 'antd'
-import { useMemo, useState } from 'react'
-import { humanizeMinutes } from '../lib/date'
+import { useEffect, useMemo, useState } from 'react'
+import { formatDateLabel, humanizeMinutes, todayKey } from '../lib/date'
 import { buildColumns } from './SubjectDetail'
 import { homeworkDates, type HomeworkItem, type HomeworkStatus } from '../types'
 
@@ -49,6 +49,8 @@ export default function BookDetailPanel({
   /** 明细筛选：按学科 / 按状态，'all' 为不过滤 */
   const [subjectFilter, setSubjectFilter] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<HomeworkStatus | 'all'>('all')
+  /** 日期筛选：明细表只展示选中当天的数据；null 表示暂无可选日期 */
+  const [dateFilter, setDateFilter] = useState<string | null>(null)
 
   const stat = useMemo<BookStat>(() => {
     const done = items.filter((item) => item.status === 'done').length
@@ -72,15 +74,36 @@ export default function BookDetailPanel({
     [items],
   )
 
+  /** 本子里出现过的日期（倒序，附当天作业条数，供日期筛选下拉） */
+  const dateOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of items) {
+      for (const date of homeworkDates(item)) counts.set(date, (counts.get(date) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([date, count]) => ({ value: date, label: `${formatDateLabel(date)}（${count} 项）` }))
+  }, [items])
+
+  /** 数据到位后自动选中默认日期：今天优先，今天没作业则选最近有作业的一天 */
+  useEffect(() => {
+    if (!dateOptions.length) return
+    if (dateFilter && dateOptions.some((option) => option.value === dateFilter)) return
+    const today = todayKey()
+    setDateFilter(dateOptions.some((option) => option.value === today) ? today : dateOptions[0].value)
+  }, [dateOptions, dateFilter])
+
   const filtered = useMemo(
     () =>
       items
+        .filter((item) => dateFilter !== null && homeworkDates(item).includes(dateFilter))
         .filter((item) => (subjectFilter === 'all' || item.subject === subjectFilter) && (statusFilter === 'all' || item.status === statusFilter))
-        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
-    [items, subjectFilter, statusFilter],
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [items, dateFilter, subjectFilter, statusFilter],
   )
 
-  const columns: TableProps<HomeworkItem>['columns'] = buildColumns(onToggleVerified, onToggleFollowUp, true, {
+  /** 明细已按日期收敛到单天，日期列冗余可隐藏 */
+  const columns: TableProps<HomeworkItem>['columns'] = buildColumns(onToggleVerified, onToggleFollowUp, false, {
     showSubjectColumn: true,
     showCompletionColumn: true,
     onSelectSubject,
@@ -129,6 +152,15 @@ export default function BookDetailPanel({
           <div className="book-filters">
             <Select
               size="small"
+              style={{ minWidth: 168 }}
+              placeholder="选择日期"
+              value={dateFilter ?? undefined}
+              onChange={setDateFilter}
+              disabled={!dateOptions.length}
+              options={dateOptions}
+            />
+            <Select
+              size="small"
               style={{ minWidth: 120 }}
               value={subjectFilter}
               onChange={setSubjectFilter}
@@ -151,7 +183,7 @@ export default function BookDetailPanel({
           dataSource={filtered}
           pagination={filtered.length > 50 ? { pageSize: 50, hideOnSinglePage: true } : false}
           className="panel-table"
-          locale={{ emptyText: <Alert type="info" showIcon={false} message="没有符合筛选条件的作业" /> }}
+          locale={{ emptyText: <Alert type="info" showIcon={false} message={dateFilter ? '当天没有符合筛选条件的作业' : '暂无作业数据'} /> }}
         />
       </section>
     </>
