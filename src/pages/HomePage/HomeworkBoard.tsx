@@ -6,8 +6,6 @@ import {
   DatePicker,
   Empty,
   Image as AntImage,
-  message,
-  Modal,
   Popconfirm,
   Progress,
   Select,
@@ -15,13 +13,16 @@ import {
   Tabs,
   Tag,
 } from 'antd'
-import dayjs, { type Dayjs } from 'dayjs'
+import dayjs from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
 import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useCurrentStudentId, useHomeworkDates, useHomeworkVersion, useStudents } from '../../lib/store'
-import { COMPLETION_LABELS, COMPLETION_TAG_COLOR, STATUS_LABELS, STATUS_TAG_COLOR } from '../../lib/tools'
+import { COMPLETION_LABELS, COMPLETION_TAG_COLOR, STATUS_LABELS, STATUS_TAG_COLOR, subjectTextColor } from '../../lib/tools'
 import { homeworkDates, type HomeworkItem } from '../../types'
+import CompletionModal from './CompletionModal'
+import DoingBanner from './DoingBanner'
+import PostponeModal from './PostponeModal'
 
 interface HomeworkBoardProps {
   dateKey: string
@@ -31,51 +32,6 @@ interface HomeworkBoardProps {
   onAction: (name: string, args: Record<string, unknown>) => void
   /** 清空当前选中的作业本 */
   onClear: () => void
-}
-
-function subjectHue(subject: string): number {
-  let hash = 0
-  for (const char of subject) hash = (hash * 31 + char.charCodeAt(0)) % 360
-  return hash
-}
-
-/** 学科标签文字颜色（按学科名稳定取色） */
-function subjectTextColor(subject: string): string {
-  return `hsl(${subjectHue(subject)} 55% 33%)`
-}
-
-function formatElapsed(totalSeconds: number): string {
-  const h = Math.floor(totalSeconds / 3600)
-  const m = Math.floor((totalSeconds % 3600) / 60)
-  const s = totalSeconds % 60
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
-}
-
-/** 进行中作业的实时计时器：工作中显示已作业时长（扣除历史暂停），休息中实时统计本次休息时长，每秒刷新 */
-function ElapsedTimer({
-  startedAt,
-  baseMinutes,
-  pausedAt,
-  pausedSeconds,
-}: {
-  startedAt: number
-  baseMinutes?: number
-  pausedAt?: number
-  pausedSeconds?: number
-}) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  if (pausedAt !== undefined) {
-    // 休息中：从暂停起点开始实时走秒，统计本次休息时长
-    const rest = Math.max(0, Math.floor((now - pausedAt) / 1000))
-    return <span className="doing-timer doing-rest-timer">{formatElapsed(rest)}</span>
-  }
-  const seconds = Math.max(0, (baseMinutes ?? 0) * 60 + Math.floor((now - startedAt) / 1000) - (pausedSeconds ?? 0))
-  return <span className="doing-timer">{formatElapsed(seconds)}</span>
 }
 
 /** 卡片上展示的累计休息时长：休息中实时走秒（含本次休息），其余显示已累计值，无休息时不渲染 */
@@ -156,36 +112,10 @@ export default function HomeworkBoard({
   /** 当天未完成的作业（一键顺延的对象） */
   const pendingItems = items.filter((item) => item.status !== 'done')
 
-  /** 一键顺延弹窗：把当天未完成的作业都挂到目标日期（周五布置周末作业、周六日接着做的场景） */
+  /** 一键顺延弹窗开关（日期选择与提交在 PostponeModal 内部管理） */
   const [postponeOpen, setPostponeOpen] = useState(false)
-  const [postponeTarget, setPostponeTarget] = useState<Dayjs | null>(null)
-  const [postponing, setPostponing] = useState(false)
   /** 直接点「完成」且没点过开始时弹出选择：学校完成 / 家里未计时完成（点过开始的完成自动记为家里计时） */
   const [completionTarget, setCompletionTarget] = useState<HomeworkItem | null>(null)
-
-  const openPostpone = () => {
-    setPostponeTarget(dayjs(dateKey).add(1, 'day'))
-    setPostponeOpen(true)
-  }
-
-  /** 确认顺延：把目标日期并进每条未完成作业的跨天日期，作业会同时出现在这些天里 */
-  const handlePostpone = async () => {
-    const target = postponeTarget?.format('YYYY-MM-DD')
-    if (!target || !currentBookId) return
-    setPostponing(true)
-    try {
-      for (const item of pendingItems) {
-        const dates = [...new Set([...(item.dates ?? []), target])].filter((d) => d !== item.date).sort()
-        await homeworkStore.patch(item.id, { dates })
-      }
-      message.success(`已把 ${pendingItems.length} 项未完成作业顺延到 ${target}`)
-      setPostponeOpen(false)
-    } catch (error) {
-      message.error(`顺延失败：${error instanceof Error ? error.message : String(error)}`)
-    } finally {
-      setPostponing(false)
-    }
-  }
 
   /** 全孩子范围内唯一进行中的作业（可能是别的本子、别的日期开始的），用于顶部横幅展示 */
   const [doingItem, setDoingItem] = useState<HomeworkItem | null>(null)
@@ -408,34 +338,7 @@ export default function HomeworkBoard({
       </div>
 
       {doingItem && (
-        <div
-          className={`doing-banner${doingItem.status === 'paused' ? ' is-paused' : ''}`}
-          title="点击定位到这条作业"
-          onClick={focusDoingItem}
-        >
-          <span className="doing-banner-label">{doingItem.status === 'paused' ? '休息中' : '正在进行'}</span>
-          <div className="doing-banner-info">
-            <span className="doing-banner-subject" style={{ color: subjectTextColor(doingItem.subject) }}>
-              {doingItem.subject}
-            </span>
-            <span className="doing-banner-title" title={doingItem.title}>
-              {doingItem.title}
-            </span>
-            {doingItem.bookId !== currentBookId && (
-              <span className="doing-banner-date">{books.find((book) => book.id === doingItem.bookId)?.name}</span>
-            )}
-            {doingItem.date !== dateKey && <span className="doing-banner-date">{doingItem.date} 开始</span>}
-          </div>
-          <span className="doing-banner-timer">
-            {doingItem.status === 'paused' ? '本次休息' : '已用时'}{' '}
-            <ElapsedTimer
-              startedAt={doingItem.startedAt ?? doingItem.updatedAt}
-              baseMinutes={doingItem.actualMinutes ?? doingItem.redoMinutes}
-              pausedAt={doingItem.pausedAt}
-              pausedSeconds={doingItem.pausedSeconds}
-            />
-          </span>
-        </div>
+        <DoingBanner item={doingItem} currentBookId={currentBookId} dateKey={dateKey} onFocus={focusDoingItem} />
       )}
 
       <div className="board-body">
@@ -543,7 +446,7 @@ export default function HomeworkBoard({
             variant="solid"
             icon={<DoubleRightOutlined />}
             disabled={!currentBookId}
-            onClick={openPostpone}
+            onClick={() => setPostponeOpen(true)}
           >
             一键顺延未完成
           </Button>
@@ -567,61 +470,15 @@ export default function HomeworkBoard({
         </Popconfirm>
       </footer>
 
-      <Modal
-        title="顺延未完成作业"
+      <PostponeModal
         open={postponeOpen}
-        okText="顺延"
-        cancelText="取消"
-        confirmLoading={postponing}
-        onOk={() => void handlePostpone()}
-        onCancel={() => setPostponeOpen(false)}
-      >
-        <p style={{ marginBottom: 12 }}>
-          把当天 <strong>{pendingItems.length}</strong> 项未完成的作业加到目标日期，这些作业会同时出现在两天里，哪天做完都算完成。
-        </p>
-        <DatePicker
-          style={{ width: '100%' }}
-          value={postponeTarget}
-          allowClear={false}
-          disabledDate={(current) => current.format('YYYY-MM-DD') === dateKey}
-          onChange={(date) => setPostponeTarget(date)}
-        />
-      </Modal>
+        onClose={() => setPostponeOpen(false)}
+        pendingItems={pendingItems}
+        dateKey={dateKey}
+        currentBookId={currentBookId}
+      />
 
-      <Modal
-        title={completionTarget ? `《${completionTarget.title}》是在哪里完成的？` : ''}
-        open={completionTarget !== null}
-        footer={null}
-        onCancel={() => setCompletionTarget(null)}
-      >
-        <p style={{ marginBottom: 16 }}>这份作业没有点过「开始」计时，请选择它的完成方式：</p>
-        <div style={{ display: 'flex', gap: 12 }}>
-          <Button
-            block
-            size="large"
-            onClick={() => {
-              if (completionTarget) {
-                onAction('update_homework', { id: completionTarget.id, status: 'done', completion_type: 'school' })
-              }
-              setCompletionTarget(null)
-            }}
-          >
-            学校直接完成了
-          </Button>
-          <Button
-            block
-            size="large"
-            onClick={() => {
-              if (completionTarget) {
-                onAction('update_homework', { id: completionTarget.id, status: 'done', completion_type: 'untimed_home' })
-              }
-              setCompletionTarget(null)
-            }}
-          >
-            在家里做完，但没计时
-          </Button>
-        </div>
-      </Modal>
+      <CompletionModal target={completionTarget} onClose={() => setCompletionTarget(null)} onAction={onAction} />
     </section>
   )
 }

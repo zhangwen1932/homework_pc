@@ -40,6 +40,18 @@ export const STATUS_TAG_COLOR: Record<HomeworkStatus, string> = {
   done: 'success',
 }
 
+/** 学科名 → 稳定色相（同一学科在横幅、tab 标签等处颜色一致） */
+function subjectHue(subject: string): number {
+  let hash = 0
+  for (const char of subject) hash = (hash * 31 + char.charCodeAt(0)) % 360
+  return hash
+}
+
+/** 学科标签文字颜色（按学科名稳定取色） */
+export function subjectTextColor(subject: string): string {
+  return `hsl(${subjectHue(subject)} 55% 33%)`
+}
+
 const STATUS_ALIASES: Record<string, HomeworkStatus> = {
   todo: 'todo',
   pending: 'todo',
