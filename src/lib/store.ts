@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { HomeworkBook, HomeworkItem, MistakeItem, Student } from '../types'
+import type { HomeworkBook, HomeworkDateStat, HomeworkItem, HomeworkItemDraft, MistakeItem, Student } from '../types'
 import { homeworkDates } from '../types'
 
 type HomeworkDB = Record<string, HomeworkItem[]>
@@ -22,12 +22,6 @@ let db: HomeworkDB = {}
 /** 当前本子 → 日期 → 作业列表；缓存键 = `${bookId}|${date}` */
 function cacheKey(bookId: string, date: string): string {
   return `${bookId}|${date}`
-}
-
-/** 单日作业统计：total=总条数，done=已完成条数，用于日历圈注颜色 */
-export interface HomeworkDateStat {
-  total: number
-  done: number
 }
 
 /** 日期 → 当前本子该日作业统计，用于日历圈注回显（数据源 /api/homework/dates） */
@@ -359,11 +353,6 @@ export const homeworkStore = {
     commitDateCounts({})
     return removed
   },
-}
-
-/** 新增作业的请求体：bookId + 业务字段，id 与时间戳由后端生成 */
-export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'createdAt' | 'updatedAt'> & {
-  bookId: string
 }
 
 /** 错题本缓存（数据源 /api/mistakes），按本子缓存 */

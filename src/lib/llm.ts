@@ -1,47 +1,4 @@
-export interface LlmStatus {
-  configured: boolean
-  model: string
-  baseUrl: string
-}
-
-export interface ToolCall {
-  id: string
-  type: 'function'
-  function: {
-    name: string
-    arguments: string
-  }
-}
-
-/** 多模态消息内容段（文字 + 图片），兼容 OpenAI vision 格式 */
-export type LlmContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
-
-export interface LlmMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | LlmContentPart[] | null
-  tool_calls?: ToolCall[]
-  tool_call_id?: string
-}
-
-export interface LlmReply {
-  content: string
-  toolCalls: ToolCall[]
-}
-
-interface LlmChatPayload {
-  ok?: boolean
-  reason?: string
-  message?: string
-  error?: { message?: string }
-  choices?: Array<{
-    message?: {
-      content?: string | null
-      tool_calls?: ToolCall[]
-    }
-  }>
-}
+import type { LlmChatPayload, LlmMessage, LlmReply, LlmStatus } from '../types/llm'
 
 let cachedStatus: LlmStatus | undefined
 

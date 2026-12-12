@@ -1,15 +1,6 @@
-import type { CompletionType, HomeworkItem, HomeworkStatus, ToolTraceItem } from '../types'
+import type { CompletionType, DailySummary, HomeworkItem, HomeworkStatus, ToolContext, ToolSchema, ToolTraceItem } from '../types'
 import { humanizeMinutes } from './date'
 import { homeworkStore, mistakeStore, request, uid } from './store'
-
-export interface ToolContext {
-  /** UI 当前查看的日期，作为未显式指定日期时的默认值 */
-  date: string
-  /** 当前选中的作业本 id，Agent 的所有读写都发生在这本子上 */
-  bookId: string
-  /** 当前选中的作业本名称，用于系统提示词 */
-  bookName?: string
-}
 
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   todo: '未开始',
@@ -98,17 +89,6 @@ export function normalizeSubject(value: unknown): string | undefined {
 
 export function statusLabel(status: HomeworkStatus): string {
   return STATUS_LABELS[status]
-}
-
-export interface DailySummary {
-  date: string
-  total: number
-  done: number
-  doing: number
-  todo: number
-  doneRate: number
-  actualMinutes: number
-  pending: Array<{ id: string; subject: string; title: string; status: HomeworkStatus }>
 }
 
 export function buildDailySummary(bookId: string, date: string): DailySummary {
@@ -349,15 +329,6 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
 
     default:
       return makeTrace(name, args, false, `未知工具：${name}`)
-  }
-}
-
-export interface ToolSchema {
-  type: 'function'
-  function: {
-    name: string
-    description: string
-    parameters: Record<string, unknown>
   }
 }
 

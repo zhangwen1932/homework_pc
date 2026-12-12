@@ -1,3 +1,5 @@
+/** 作业域类型：孩子 / 作业本 / 作业 / 错题本及日常统计 */
+
 export type HomeworkStatus = 'todo' | 'doing' | 'paused' | 'done'
 
 /** 完成方式：timed=家里计时完成（点开始→点完成），school=学校直接完成，untimed_home=家里未计时完成 */
@@ -79,6 +81,29 @@ export function homeworkDates(item: Pick<HomeworkItem, 'date' | 'dates'>): strin
   return [...new Set([item.date, ...(item.dates ?? [])])].sort()
 }
 
+/** 新增作业的请求体：bookId + 业务字段，id 与时间戳由后端生成 */
+export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'createdAt' | 'updatedAt'> & {
+  bookId: string
+}
+
+/** 单日作业统计：total=总条数，done=已完成条数，用于日历圈注颜色 */
+export interface HomeworkDateStat {
+  total: number
+  done: number
+}
+
+/** 一日作业汇总（Agent 查询工具与统计口径共用） */
+export interface DailySummary {
+  date: string
+  total: number
+  done: number
+  doing: number
+  todo: number
+  doneRate: number
+  actualMinutes: number
+  pending: Array<{ id: string; subject: string; title: string; status: HomeworkStatus }>
+}
+
 /** 错题类型：word=易错词（语文/英语） problem=易错题（数学等） */
 export type MistakeType = 'word' | 'problem'
 
@@ -98,40 +123,4 @@ export interface MistakeItem {
   /** 来源作业日期，格式 YYYY-MM-DD */
   sourceDate?: string
   createdAt: number
-}
-
-/** 一次工具调用的记录，用于在对话里展示 Agent 的执行过程 */
-export interface ToolTraceItem {
-  id: string
-  name: string
-  args: Record<string, unknown>
-  ok: boolean
-  /** 中文结果摘要，直接展示给用户 */
-  summary: string
-  /** 结构化结果，回传给模型 */
-  data?: unknown
-}
-
-export type AgentMode = 'llm' | 'none' | 'manual'
-
-export interface ChatMessage {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-  /** 用户消息附带的图片（dataURL），用于气泡回显 */
-  image?: string
-  trace?: ToolTraceItem[]
-  mode?: AgentMode
-  tone?: 'normal' | 'error'
-  /** 请求失败时可重试的原始指令文本 */
-  retryText?: string
-  /** 请求失败时可重试的原始图片（dataURL），重试无需重新传图 */
-  retryImage?: string
-}
-
-export interface AgentRunResult {
-  reply: string
-  trace: ToolTraceItem[]
-  mode: AgentMode
-  tone?: 'normal' | 'error'
 }
