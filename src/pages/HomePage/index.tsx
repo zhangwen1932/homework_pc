@@ -187,7 +187,7 @@ export default function HomePage() {
           onToday={() => setDateKey(todayKey())}
           onAction={handleAction}
           onClear={() => {
-            if (bookId) void homeworkStore.clearBook(bookId)
+            if (bookId) void homeworkStore.clearBook(bookId, dateKey)
           }}
         />
       </main>

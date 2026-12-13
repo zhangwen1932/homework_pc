@@ -433,14 +433,14 @@ export function homeworkRouter() {
     res.json({ ok: true, removed })
   })
 
-  /** DELETE /api/homework?bookId=：清空某本作业本 */
+  /** DELETE /api/homework?bookId=&date=：清空作业本；带 date 时只清该日的作业（含跨天归属） */
   router.delete('/', (req, res) => {
     const book = findBook(req.query.bookId)
     if (!book) {
       res.status(400).json({ ok: false, message: '缺少有效的 bookId' })
       return
     }
-    const removed = homeworkStore.clearByBook(book.id)
+    const removed = homeworkStore.clearByBook(book.id, req.query.date)
     res.json({ ok: true, removed })
   })
 

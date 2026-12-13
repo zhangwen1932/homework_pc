@@ -394,10 +394,18 @@ export const homeworkStore = {
     return existing
   },
 
-  /** 清空某本作业本的所有作业，返回删除条数 */
-  clearByBook(bookId) {
-    const info = deleteByBookStmt.run(bookId)
-    return Number(info.changes)
+  /** 清空某本作业本的所有作业；传 date 时只删归属该日的作业（含跨天作业），返回删除条数 */
+  clearByBook(bookId, date) {
+    if (!date) {
+      const info = deleteByBookStmt.run(bookId)
+      return Number(info.changes)
+    }
+    const targets = byBookStmt
+      .all(bookId)
+      .map(toItem)
+      .filter((item) => itemDates(item).includes(date))
+    for (const item of targets) deleteStmt.run(item.id)
+    return targets.length
   },
 }
 

@@ -30,7 +30,7 @@ interface HomeworkBoardProps {
   onShiftDate: (delta: number) => void
   onToday: () => void
   onAction: (name: string, args: Record<string, unknown>) => void
-  /** 清空当前选中的作业本 */
+  /** 清空当前选中的作业本的当天数据 */
   onClear: () => void
 }
 
@@ -457,8 +457,8 @@ export default function HomeworkBoard({
           </Button>
         )}
         <Popconfirm
-          title="清空当前作业本"
-          description={`确定清空「${currentBook?.name ?? '当前作业本'}」里的全部作业记录吗？`}
+          title="清空当天作业"
+          description={`确定清空「${currentBook?.name ?? '当前作业本'}」在 ${dateKey} 这天的作业记录吗？（其他日期不受影响）`}
           okText="清空"
           cancelText="取消"
           okButtonProps={{ danger: true }}

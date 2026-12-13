@@ -338,18 +338,26 @@ export const homeworkStore = {
     return removed
   },
 
-  /** 清空某本作业本的全部作业 */
-  async clearBook(bookId: string): Promise<number> {
+  /** 清空某本作业本的作业；传 date 时只清该日的作业（含跨天归属），返回删除条数 */
+  async clearBook(bookId: string, date?: string): Promise<number> {
+    const query = date ? `&date=${encodeURIComponent(date)}` : ''
     const { removed } = await request<{ removed: number }>(
-      `/api/homework?bookId=${encodeURIComponent(bookId)}`,
+      `/api/homework?bookId=${encodeURIComponent(bookId)}${query}`,
       { method: 'DELETE' },
     )
-    const prefix = `${bookId}|`
-    const next: HomeworkDB = {}
-    for (const [key, items] of Object.entries(db)) {
-      if (!key.startsWith(prefix)) next[key] = items
+    if (date) {
+      // 只清了某天：该日缓存里的条目（含跨天作业）删除后，其全部归属日的缓存都需刷新
+      const affected = db[`${bookId}|${date}`] ?? []
+      const dates = [...new Set(affected.flatMap(homeworkDates))]
+      await Promise.all(dates.map((d) => homeworkStore.refreshDate(bookId, d)))
+    } else {
+      const prefix = `${bookId}|`
+      const next: HomeworkDB = {}
+      for (const [key, items] of Object.entries(db)) {
+        if (!key.startsWith(prefix)) next[key] = items
+      }
+      commit(next)
     }
-    commit(next)
     commitDateCounts({})
     return removed
   },
