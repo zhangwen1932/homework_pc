@@ -1,5 +1,5 @@
 import { CloseOutlined, PictureOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons'
-import { Alert, Button, Collapse, Image as AntImage, Input, Tag } from 'antd'
+import { Alert, Button, Image as AntImage, Input, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../../lib/image'
 import type { ChatMessage, ToolTraceItem } from '../../types'
@@ -14,10 +14,16 @@ interface ChatPanelProps {
   onStop?: () => void
 }
 
-const MODE_LABELS: Record<string, string> = {
-  llm: '真实模型',
-  none: '未配置',
-  manual: '手动操作',
+/** 把一次工具调用翻译成普通用户能看懂的一行操作记录 */
+function ToolStep({ item }: { item: ToolTraceItem }) {
+  return (
+    <li className={`trace-step ${item.ok ? 'is-ok' : 'is-fail'}`}>
+      <span className="trace-icon" aria-hidden>
+        {item.ok ? '✓' : '!'}
+      </span>
+      <span className="trace-summary">{item.summary}</span>
+    </li>
+  )
 }
 
 function ToolTrace({ items, manual }: { items: ToolTraceItem[]; manual?: boolean }) {
@@ -25,29 +31,13 @@ function ToolTrace({ items, manual }: { items: ToolTraceItem[]; manual?: boolean
     <div className="trace">
       <div className="trace-title">
         <span className="trace-dot" />
-        {manual ? `手动操作触发了 ${items.length} 次工具` : `Agent 调用了 ${items.length} 次工具`}
+        {manual ? '看板操作已同步记录' : '小管家帮你做的事'}
       </div>
-      <Collapse
-        size="small"
-        ghost
-        items={items.map((item) => ({
-          key: item.id,
-          label: (
-            <span className="trace-label">
-              <Tag color={item.ok ? 'geekblue' : 'red'} style={{ marginInlineEnd: 8 }}>
-                {item.name}
-              </Tag>
-              <span className="trace-summary">{item.summary}</span>
-            </span>
-          ),
-          children: (
-            <>
-              <pre>{JSON.stringify(item.args, null, 2)}</pre>
-              {item.data !== undefined && <pre>{JSON.stringify(item.data, null, 2)}</pre>}
-            </>
-          ),
-        }))}
-      />
+      <ul className="trace-steps">
+        {items.map((item) => (
+          <ToolStep key={item.id} item={item} />
+        ))}
+      </ul>
     </div>
   )
 }
@@ -87,7 +77,7 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
       <header className="panel-head">
         <div>
           <h2>和作业小管家说</h2>
-          <p className="panel-sub">一句话描述作业情况，Agent 会自动调用工具记录</p>
+          <p className="panel-sub">像聊天一样说作业，小管家帮你记到右边的作业本</p>
         </div>
       </header>
 
@@ -120,9 +110,6 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
                 {message.trace && message.trace.length > 0 && (
                   <ToolTrace items={message.trace} manual={message.mode === 'manual'} />
                 )}
-                {message.role === 'assistant' && message.mode && (
-                  <div className="bubble-meta">由 {MODE_LABELS[message.mode]} 处理</div>
-                )}
               </div>
             </div>
           )
@@ -136,7 +123,7 @@ export default function ChatPanel({ messages, busy, needsSetup, examples, onSend
                   <i />
                   <i />
                 </span>
-                正在思考并调用工具…
+                小管家正在记录…
               </div>
             </div>
           </div>

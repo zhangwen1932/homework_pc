@@ -153,13 +153,7 @@ body {
   margin-top: 8px;
 }
 
-.bubble-meta {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-/* ---------- 工具调用轨迹 ---------- */
+/* ---------- 操作记录 ---------- */
 
 .trace {
   margin-top: 10px;
@@ -184,27 +178,44 @@ body {
   background: var(--accent);
 }
 
-.trace-label {
+.trace-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trace-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.trace-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  font-size: 11px;
+  margin-top: 1px;
+  background: #e6f4ea;
+  color: #2e7d32;
+}
+
+.trace-step.is-fail .trace-icon {
+  background: #fdecea;
+  color: #c62828;
 }
 
 .trace-summary {
   color: var(--muted);
   font-size: 12px;
-}
-
-/* Collapse 内容里的 JSON 块 */
-.trace .ant-collapse-content pre {
-  margin: 0;
-  padding: 8px 10px;
-  background: #f7f8fc;
-  border-radius: 8px;
-  font-size: 11px;
-  line-height: 1.5;
-  max-height: 200px;
-  overflow: auto;
+  line-height: 1.6;
 }
 
 .typing {

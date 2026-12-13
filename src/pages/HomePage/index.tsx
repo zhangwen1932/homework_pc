@@ -24,7 +24,7 @@ export default function HomePage() {
       id: uid('msg'),
       role: 'assistant',
       content:
-        '你好，我是作业小管家 👋\n直接用一句话告诉我孩子的作业情况，我会自动调用工具记录到右边当前选中的作业本上（支持按孩子建多本，在看板右上角切换）。',
+        '你好，我是作业小管家 👋\n用一句话告诉我孩子的作业情况，比如「数学口算写完了，用了 25 分钟」，我就帮你记到右边选中的作业本上；也可以拍下作业照片，我来识别记录。',
     },
   ])
   const [busy, setBusy] = useState(false)
