@@ -74,7 +74,7 @@ export default function DoingBanner({ item, currentBookId, dateKey, onFocus }: D
         {item.status === 'paused' ? '本次休息' : '已用时'}{' '}
         <ElapsedTimer
           startedAt={item.startedAt ?? item.updatedAt}
-          baseMinutes={item.actualMinutes ?? item.redoMinutes}
+          baseMinutes={item.actualMinutes}
           pausedAt={item.pausedAt}
           pausedSeconds={item.pausedSeconds}
         />
