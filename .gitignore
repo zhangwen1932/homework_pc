@@ -17,9 +17,6 @@ dist-ssr
 .env.*
 !.env.example
 
-# 后端作业数据文件
-server/data
-
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

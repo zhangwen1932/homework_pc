@@ -2,18 +2,19 @@
 
 一个用自然语言帮家长记录孩子作业的 AI Agent 示例：模型负责理解人话，工具负责读写数据，Agent 负责把两者串起来。
 
-前端 React 19 + Vite，后端 Express 5 + 内置 SQLite（`node:sqlite`），数据全部落在服务端。
+前端 React 19 + Vite，后端 Bun + Hono + 内置 SQLite（`bun:sqlite`），数据全部落在服务端。
 
 ## 环境要求
 
 ## 快速开始（开发模式）
 
-> 要求 Node.js **≥ 24**（后端用到内置 `node:sqlite`，建议 24 LTS）。可用 `node -v` 检查版本。
+> 要求 [Bun](https://bun.sh) **≥ 1.2**（后端用到内置 `bun:sqlite` 与 Bun 原生 TS 运行）。可用 `bun -v` 检查版本。
 
 需要两个终端分别跑后端和前端：
 
 ```bash
-# 1. 安装依赖
+# 1. 安装依赖（后端在工作区根目录的 server/ 仓，前端在本目录）
+(cd ../server && bun install)
 npm install
 
 # 2. 终端 A：启动后端 API 服务（默认端口 3001，--watch 热重启）
@@ -32,6 +33,7 @@ npm run dev
 后端会托管 `dist` 构建产物，一个进程同时服务页面与 API：
 
 ```bash
+(cd ../server && bun install)
 npm install
 npm run build
 npm start        # http://localhost:3001
@@ -42,13 +44,13 @@ npm start        # http://localhost:3001
 | 命令                | 作用                                                |
 | ----------------- | ------------------------------------------------- |
 | `npm run dev`     | Vite dev server（5173），`/api` 代理到 `localhost:3001` |
-| `npm run server`  | 启动 Express 后端（3001），文件改动自动重启                      |
-| `npm start`       | 启动 Express 后端（生产模式，托管 `dist`）                     |
+| `npm run server`  | 启动 Hono 后端（3001），文件改动自动重启                        |
+| `npm start`       | 启动 Hono 后端（生产模式，托管 `dist`）                       |
 | `npm run build`   | `tsc -b` 类型检查 + Vite 构建到 `dist/`（含主页面与 admin 入口）  |
 | `npm run preview` | 本地预览构建产物                                          |
 | `npm run lint`    | oxlint 代码检查                                       |
 
-可选环境变量：`PORT`（后端端口，默认 3001）、`SQLITE_FILE`（数据库文件路径，默认 `server/data/homework.db`）。
+可选环境变量：`PORT`（后端端口，默认 3001）、`SQLITE_FILE`（数据库文件路径，默认 `../server/data/homework.db`）。
 
 ## 切换到真实模型
 
@@ -72,7 +74,7 @@ OPENAI_MODEL=gpt-4o-mini
 
 登录 `/admin`（管理员账号）直接修改，写入 SQLite 后即时生效，无需重启。
 
-Key 只存在于 Node 进程，不会进入浏览器产物；调用失败会自动降级为本地模拟并在回复中说明原因。页面右上角徽章会显示「真实模型 · 模型名」。
+Key 只存在于服务端进程，不会进入浏览器产物；调用失败会自动降级为本地模拟并在回复中说明原因。页面右上角徽章会显示「真实模型 · 模型名」。
 
 ## 家长端
 
@@ -97,13 +99,15 @@ Key 只存在于 Node 进程，不会进入浏览器产物；调用失败会自�
     mockAgent.ts          无 Key 时的本地规则引擎，模拟一次 tool calling
     llm.ts                调用 /api/llm/chat，不带任何密钥
     store.ts              后端数据缓存 + useSyncExternalStore
-Node（Express，端口 3001）
-  server/index.js         入口：CORS、路由、托管 dist
-  server/auth.js          会话认证（Cookie + 内存 session）
-  server/llm.js           /api/llm/*：模型代理与配置管理
-  server/homework.js      /api/homework/*：作业 CRUD
-  server/config.js        模型配置读取/保存（数据库 > 环境变量 > 默认）
-  server/store.js         SQLite（node:sqlite）数据源
+Bun（Hono，端口 3001，代码在工作区根目录的 `server/` 仓）
+  server/index.ts         入口：CORS、路由、托管 dist
+  server/auth.ts          会话认证（Cookie + 内存 session）
+  server/llm.ts           /api/llm/*：模型代理与配置管理
+  server/homework.ts      /api/homework/*：作业 CRUD
+  server/mistake.ts       /api/mistakes/*：错题本
+  server/config.ts        模型配置读取/保存（数据库 > 环境变量 > 默认）
+  server/store.ts         SQLite（bun:sqlite）数据源
+  server/API.md           全部接口的行为文档
 ```
 
 ### Agent 的工具集
@@ -131,5 +135,5 @@ Node（Express，端口 3001）
 
 ## 数据
 
-全部存在后端 SQLite（默认 `server/data/homework.db`，可用环境变量 `SQLITE_FILE` 覆盖），刷新、重启都不丢；看板底部可以「恢复示例数据」或「清空全部」。
+全部存在后端 SQLite（默认 `../server/data/homework.db`，可用环境变量 `SQLITE_FILE` 覆盖），刷新、重启都不丢；看板底部可以「恢复示例数据」或「清空全部」。
 
