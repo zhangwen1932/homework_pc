@@ -1,0 +1,474 @@
+/**
+ * Agent 工具实现：与 Web 版 src/lib/tools.ts 同一套规则。
+ * ToolContext 形状：{ date: 'YYYY-MM-DD', bookId: string, bookName?: string }
+ * 轨迹 ToolTraceItem 形状：{ id, name, args, ok, summary, data? }
+ */
+import { humanizeMinutes } from '../utils/date'
+import {
+  COMPLETION_LABELS,
+  normalizeStatus,
+  normalizeSubject,
+  statusLabel,
+  uid,
+} from '../utils/format'
+import { homeworkStore, mistakeStore } from '../store'
+import { request } from '../api/request'
+
+/** 当日作业统计（工具 get_daily_summary 与看板共用口径） */
+export function buildDailySummary(bookId, date) {
+  const items = homeworkStore.getByDate(bookId, date)
+  const done = items.filter((item) => item.status === 'done').length
+  const doing = items.filter((item) => item.status === 'doing' || item.status === 'paused').length
+  const todo = items.length - done - doing
+  return {
+    date,
+    total: items.length,
+    done,
+    doing,
+    todo,
+    doneRate: items.length ? Math.round((done / items.length) * 100) : 0,
+    actualMinutes: items.reduce((sum, item) => sum + (item.actualMinutes ?? 0), 0),
+    pending: items
+      .filter((item) => item.status !== 'done')
+      .map((item) => ({ id: item.id, subject: item.subject, title: item.title, status: item.status })),
+  }
+}
+
+function describe(item) {
+  return `「${item.subject} · ${item.title}」`
+}
+
+function makeTrace(name, args, ok, summary, data) {
+  return { id: uid('trace'), name, args, ok, summary, data }
+}
+
+function resolveDate(value, ctx) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return value.trim()
+  return ctx.date
+}
+
+/** 按 id / 学科 / 标题匹配目标作业，都不传则匹配当天全部 */
+function matchItems(items, args) {
+  let matched = items
+
+  if (typeof args.id === 'string' && args.id.trim()) {
+    return matched.filter((item) => item.id === args.id)
+  }
+
+  const subject = normalizeSubject(args.subject)
+  if (subject) matched = matched.filter((item) => item.subject === subject)
+
+  if (typeof args.title === 'string' && args.title.trim()) {
+    const keyword = args.title.trim()
+    const byTitle = matched.filter(
+      (item) => item.title.includes(keyword) || keyword.includes(item.title),
+    )
+    if (byTitle.length) matched = byTitle
+  }
+
+  return matched
+}
+
+async function toolById(name, args, ctx) {
+  const date = resolveDate(args.date, ctx)
+
+  switch (name) {
+    case 'list_homework': {
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
+      const summary = items.length
+        ? `${date} 共 ${items.length} 项作业：${items
+            .map((item) => `${item.subject}·${item.title}(${statusLabel(item.status)})`)
+            .join('、')}`
+        : `${date} 还没有记录任何作业`
+      return makeTrace(name, { date }, true, summary, {
+        date,
+        items: items.map((item) => ({
+          id: item.id,
+          subject: item.subject,
+          title: item.title,
+          status: item.status,
+          estimatedMinutes: item.estimatedMinutes,
+          actualMinutes: item.actualMinutes,
+          note: item.note,
+        })),
+      })
+    }
+
+    case 'add_homework': {
+      const subject = normalizeSubject(args.subject)
+      const title = typeof args.title === 'string' ? args.title.trim() : ''
+      if (!subject || !title) {
+        return makeTrace(name, args, false, '新增失败：学科和作业内容都不能为空')
+      }
+      const existing = await homeworkStore.refreshDate(ctx.bookId, date)
+      const duplicated = existing.find((item) => item.subject === subject && item.title === title)
+      if (duplicated) {
+        return makeTrace(
+          name,
+          { ...args, date },
+          true,
+          `${describe(duplicated)} 已存在，没有重复添加`,
+          { id: duplicated.id, duplicated: true },
+        )
+      }
+      const estimated = Number(args.estimated_minutes)
+      const item = await homeworkStore.insert({
+        bookId: ctx.bookId,
+        date,
+        subject,
+        title,
+        status: 'todo',
+        estimatedMinutes: Number.isFinite(estimated) && estimated > 0 ? Math.round(estimated) : undefined,
+        note: typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined,
+      })
+      const extra = item.estimatedMinutes ? `，预计 ${humanizeMinutes(item.estimatedMinutes)}` : ''
+      return makeTrace(name, { ...args, date }, true, `新增 ${describe(item)}${extra}`, { id: item.id })
+    }
+
+    case 'update_homework': {
+      const status = normalizeStatus(args.status)
+      const actual = Number(args.actual_minutes)
+      const hasActual = Number.isFinite(actual) && actual > 0
+      const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined
+      const completionType = args.completion_type
+      const hasCompletionType =
+        completionType === 'school' || completionType === 'untimed_home' || completionType === 'timed'
+      if (!status && !hasActual && !note && !hasCompletionType) {
+        return makeTrace(
+          name,
+          args,
+          false,
+          '更新失败：没有给出要修改的内容（status / actual_minutes / note / completion_type）',
+        )
+      }
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
+      const targets = matchItems(items, args)
+      if (!targets.length) {
+        return makeTrace(
+          name,
+          { ...args, date },
+          false,
+          `${date} 没有找到匹配的作业，可以先用 list_homework 看一下`,
+        )
+      }
+      const changes = {}
+      if (status) changes.status = status
+      if (hasActual) changes.actualMinutes = Math.round(actual)
+      if (note !== undefined) changes.note = note
+      if (hasCompletionType) changes.completionType = completionType
+      for (const item of targets) {
+        await homeworkStore.patch(item.id, changes)
+      }
+      const parts = []
+      if (status) {
+        parts.push(
+          targets.length === 1
+            ? `已把 ${describe(targets[0])} 标记为${statusLabel(status)}`
+            : `已把 ${targets.length} 项作业标记为${statusLabel(status)}`,
+        )
+      }
+      if (hasCompletionType) parts.push(`完成方式：${COMPLETION_LABELS[completionType]}`)
+      if (hasActual) parts.push(`用时 ${humanizeMinutes(Math.round(actual))}`)
+      if (note) parts.push(`备注：${note}`)
+      return makeTrace(
+        name,
+        { ...args, date },
+        true,
+        parts.join('，'),
+        {
+          date,
+          updated: targets.map((item) => ({
+            id: item.id,
+            subject: item.subject,
+            title: item.title,
+            status: status ?? item.status,
+          })),
+        },
+      )
+    }
+
+    case 'delete_homework': {
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
+      const targets = matchItems(items, args)
+      if (!targets.length) {
+        return makeTrace(name, { ...args, date }, false, `${date} 没有找到要删除的作业`)
+      }
+      for (const item of targets) {
+        await homeworkStore.remove(item.id)
+      }
+      const names = targets.map((item) => `${item.subject}·${item.title}`).join('、')
+      return makeTrace(name, { ...args, date }, true, `已删除 ${names}`, {
+        date,
+        deleted: targets.length,
+      })
+    }
+
+    case 'review_homework': {
+      const comment = typeof args.comment === 'string' ? args.comment.trim() : ''
+      const suggestion = typeof args.suggestion === 'string' ? args.suggestion.trim() : ''
+      if (!comment) {
+        return makeTrace(name, args, false, '点评失败：评语（comment）不能为空')
+      }
+      const items = await homeworkStore.refreshDate(ctx.bookId, date)
+      const targets = matchItems(items, args)
+      if (!targets.length) {
+        return makeTrace(
+          name,
+          { ...args, date },
+          false,
+          `${date} 没有找到匹配的作业，可以先用 list_homework 看一下`,
+        )
+      }
+      for (const item of targets) {
+        await homeworkStore.patch(item.id, {
+          feedback: comment,
+          ...(suggestion ? { feedbackSuggestion: suggestion } : {}),
+        })
+      }
+      const names = targets.map((item) => `${item.subject}·${item.title}`).join('、')
+      return makeTrace(
+        name,
+        { ...args, date },
+        true,
+        `已为 ${names} 写入 AI 评语${suggestion ? '和优化建议' : ''}`,
+        {
+          date,
+          reviewed: targets.map((item) => ({ id: item.id, subject: item.subject, title: item.title })),
+        },
+      )
+    }
+
+    case 'get_daily_summary': {
+      await homeworkStore.refreshDate(ctx.bookId, date)
+      const summary = buildDailySummary(ctx.bookId, date)
+      const text = summary.total
+        ? `${date} 共 ${summary.total} 项，已完成 ${summary.done} 项（${summary.doneRate}%）${
+            summary.actualMinutes ? `，累计用时 ${humanizeMinutes(summary.actualMinutes)}` : ''
+          }${
+            summary.pending.length
+              ? `；未完成：${summary.pending.map((item) => `${item.subject}·${item.title}`).join('、')}`
+              : '；全部完成 🎉'
+          }`
+        : `${date} 还没有记录作业`
+      return makeTrace(name, { date }, true, text, summary)
+    }
+
+    case 'save_mistakes': {
+      const subject = normalizeSubject(args.subject)
+      if (!subject) {
+        return makeTrace(name, args, false, '积累错题失败：subject（学科）不能为空')
+      }
+      /** 只保留合法项：type 缺省按易错题处理，content 为空则丢弃；单次最多 20 条 */
+      const parsed = (Array.isArray(args.items) ? args.items : [])
+        .map((raw) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}))
+        .map((raw) => ({
+          type: raw.type === 'word' ? 'word' : 'problem',
+          content: typeof raw.content === 'string' ? raw.content.trim() : '',
+          note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined,
+        }))
+        .filter((item) => item.content)
+        .slice(0, 20)
+      if (!parsed.length) {
+        return makeTrace(
+          name,
+          args,
+          false,
+          '积累错题失败：items 需为非空数组，每项需含 type（word/problem）和 content',
+        )
+      }
+      const res = await request('/api/mistakes', {
+        method: 'POST',
+        body: {
+          bookId: ctx.bookId,
+          date,
+          subject,
+          sourceHomeworkId: typeof args.id === 'string' && args.id.trim() ? args.id.trim() : undefined,
+          items: parsed.map((item) => ({ ...item, subject })),
+        },
+      })
+      mistakeStore.refresh(ctx.bookId).catch(() => {})
+      const wordCount = parsed.filter((item) => item.type === 'word').length
+      const problemCount = parsed.length - wordCount
+      const typeText = [
+        wordCount ? `${wordCount} 个易错词` : '',
+        problemCount ? `${problemCount} 道易错题` : '',
+      ]
+        .filter(Boolean)
+        .join('、')
+      const dupText = res.skipped ? `（${res.skipped} 条此前已积累过，自动跳过）` : ''
+      return makeTrace(
+        name,
+        { ...args, date },
+        true,
+        `已为「${subject}」积累 ${typeText}${dupText}`,
+        { added: res.added, skipped: res.skipped },
+      )
+    }
+
+    default:
+      return makeTrace(name, args, false, `未知工具：${name}`)
+  }
+}
+
+/** 发给模型的工具（函数）定义，OpenAI tools 格式 */
+export const toolSchemas = [
+  {
+    type: 'function',
+    function: {
+      name: 'list_homework',
+      description: '查询某一天已经记录的作业清单。在不确定存在哪些作业时先调用它。',
+      parameters: {
+        type: 'object',
+        properties: {
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认使用用户正在查看的日期' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_homework',
+      description:
+        '新增一项作业（写入当前选中的作业本，一本作业本对应一个孩子）。用户说"今天有/还有/老师布置了……"时使用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          subject: { type: 'string', description: '学科，例如 语文、数学、英语' },
+          title: { type: 'string', description: '作业内容，尽量简短，例如"口算题卡 第12页"' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+          estimated_minutes: { type: 'number', description: '预计完成用时（分钟）' },
+          note: { type: 'string', description: '补充备注' },
+        },
+        required: ['subject', 'title'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_homework',
+      description:
+        '更新作业状态或用时。用户说"写完了/做完了/还没写/正在写/休息一下（暂停）/继续写"时使用；只传 subject 表示该学科下匹配到的作业都会更新。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '作业 id，最精确的定位方式' },
+          subject: { type: 'string', description: '学科，例如 数学' },
+          title: { type: 'string', description: '作业内容关键词，用于缩小匹配范围' },
+          status: {
+            type: 'string',
+            enum: ['todo', 'doing', 'paused', 'done'],
+            description:
+              'todo=未开始，doing=进行中（也用于从暂停中继续），paused=暂停休息，done=已完成',
+          },
+          completion_type: {
+            type: 'string',
+            enum: ['school', 'untimed_home', 'timed'],
+            description:
+              '完成方式，标记 done 时可选：school=学校直接完成，untimed_home=家里做完但没计时（点过开始的完成会自动记为 timed 家里计时完成）',
+          },
+          actual_minutes: { type: 'number', description: '实际用时（分钟）' },
+          note: { type: 'string', description: '补充备注' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_homework',
+      description: '删除记录错误的作业。用户说"删掉/取消/不用做了"时使用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '作业 id' },
+          subject: { type: 'string', description: '学科' },
+          title: { type: 'string', description: '作业内容关键词' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'review_homework',
+      description:
+        '把 AI 对某项作业的点评写入记录：评语与优化建议。家长上传作业照片要求点评时，对每个匹配到的作业调用一次。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '作业 id，最精确的定位方式' },
+          subject: { type: 'string', description: '学科，例如 数学' },
+          title: { type: 'string', description: '作业内容关键词，用于缩小匹配范围' },
+          comment: { type: 'string', description: 'AI 评语，2~3 句，先肯定亮点再指出问题' },
+          suggestion: { type: 'string', description: '优化空间：1~2 条具体可操作的改进建议' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+        },
+        required: ['comment'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'save_mistakes',
+      description:
+        '点评作业时把识别到的错题积累进错题本（按作业本归属，内容重复会自动去重）。学科规则：语文积累易错词和易错题、英语积累易错词和易错题、数学只积累易错题。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '来源作业 id，把错题归属到这条作业' },
+          subject: { type: 'string', description: '学科，例如 语文、数学、英语' },
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+          items: {
+            type: 'array',
+            description: '错题/易错词列表，一次最多 20 条',
+            items: {
+              type: 'object',
+              properties: {
+                type: {
+                  type: 'string',
+                  enum: ['word', 'problem'],
+                  description: 'word=易错词，problem=易错题',
+                },
+                content: {
+                  type: 'string',
+                  description: '易错词或易错题内容，简短准确（如写错的字词、错题的题干）',
+                },
+                note: { type: 'string', description: '补充说明：错在哪里、正确写法或答案' },
+              },
+              required: ['type', 'content'],
+            },
+          },
+        },
+        required: ['subject', 'items'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_daily_summary',
+      description: '统计某一天的作业完成情况，包括完成率、累计用时和剩余未完成清单。',
+      parameters: {
+        type: 'object',
+        properties: {
+          date: { type: 'string', description: '日期，格式 YYYY-MM-DD，默认用户正在查看的日期' },
+        },
+      },
+    },
+  },
+]
+
+/** 执行一次工具调用（读写都走后端 API），返回可直接展示的轨迹记录 */
+export async function executeTool(name, rawArgs, ctx) {
+  const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}
+  try {
+    return await toolById(name, args, ctx)
+  } catch (error) {
+    return makeTrace(name, args, false, `工具执行异常：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
