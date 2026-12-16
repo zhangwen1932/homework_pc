@@ -27,6 +27,10 @@ export interface HomeworkBook {
 }
 
 export interface HomeworkItem {
+  /** 乐观并发版本；更新/删除需以 If-Match 携带（任务 8.10） */
+  version: number
+  /** 服务端计算的当前轮用时（进行中实时推算，完成后=总-累计） */
+  attemptMinutes?: number
   id: string
   /** 归属的作业本 id */
   bookId?: string
@@ -81,8 +85,8 @@ export function homeworkDates(item: Pick<HomeworkItem, 'date' | 'dates'>): strin
   return [...new Set([item.date, ...(item.dates ?? [])])].sort()
 }
 
-/** 新增作业的请求体：bookId + 业务字段，id 与时间戳由后端生成 */
-export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'createdAt' | 'updatedAt'> & {
+/** 新增作业的请求体：bookId + 业务字段，id、版本与时间戳由后端生成（创建只允许 todo） */
+export type HomeworkItemDraft = Omit<HomeworkItem, 'id' | 'version' | 'createdAt' | 'updatedAt' | 'status'> & {
   bookId: string
 }
 

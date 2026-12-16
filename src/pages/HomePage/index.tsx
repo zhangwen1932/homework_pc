@@ -165,8 +165,13 @@ export default function HomePage() {
           <Tag color={mode === 'llm' ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
             {modeNote}
           </Tag>
-          <Button size="small" href="/admin.html">
-            家长端
+          <Button
+            size="small"
+            onClick={() => {
+              void import('../../lib/auth').then(({ auth }) => auth.logout()).then(() => window.location.reload())
+            }}
+          >
+            退出登录
           </Button>
         </div>
       </header>

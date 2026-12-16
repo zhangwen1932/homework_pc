@@ -17,7 +17,8 @@ import dayjs from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
 import { navigate, paths } from '../../lib/router'
-import { bookStore, homeworkStore, request, useBooks, useCurrentBookId, useCurrentStudentId, useHomeworkDates, useHomeworkVersion, useStudents } from '../../lib/store'
+import { apiRequest } from '../../lib/api'
+import { bookStore, homeworkStore, useBooks, useCurrentBookId, useCurrentStudentId, useHomeworkDates, useHomeworkVersion, useStudents } from '../../lib/store'
 import { COMPLETION_LABELS, COMPLETION_TAG_COLOR, STATUS_LABELS, STATUS_TAG_COLOR, subjectTextColor } from '../../lib/tools'
 import { homeworkDates, type HomeworkItem } from '../../types'
 import CompletionModal from './CompletionModal'
@@ -128,12 +129,12 @@ export default function HomeworkBoard({
         return
       }
       try {
-        const payload = await request<{ data: Record<string, HomeworkItem[]> }>(
-          `/api/homework?studentId=${encodeURIComponent(currentStudentId)}`,
+        const dayMs = 86_400_000
+        const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+        const payload = await apiRequest<{ items: HomeworkItem[] }>(
+          `/api/homework?studentId=${encodeURIComponent(currentStudentId)}&from=${fmt(Date.now() - 30 * dayMs)}&to=${fmt(Date.now() + 180 * dayMs)}&limit=100`,
         )
-        const found = Object.values(payload.data)
-          .flat()
-          .find((item) => item.status === 'doing' || item.status === 'paused')
+        const found = payload.items.find((item) => item.status === 'doing' || item.status === 'paused')
         if (!cancelled) setDoingItem(found ?? null)
       } catch {
         if (!cancelled) setDoingItem(null)

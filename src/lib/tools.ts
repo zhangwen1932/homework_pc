@@ -1,6 +1,7 @@
 import type { CompletionType, DailySummary, HomeworkItem, HomeworkStatus, ToolContext, ToolSchema, ToolTraceItem } from '../types'
 import { humanizeMinutes } from './date'
-import { homeworkStore, mistakeStore, request, uid } from './store'
+import { apiRequest } from './api'
+import { homeworkStore, mistakeStore, uid } from './store'
 
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
   todo: '未开始',
@@ -192,7 +193,6 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
         date,
         subject,
         title,
-        status: 'todo',
         estimatedMinutes: Number.isFinite(estimated) && estimated > 0 ? Math.round(estimated) : undefined,
         note: typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined,
       })
@@ -301,7 +301,7 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (!parsed.length) {
         return makeTrace(name, args, false, '积累错题失败：items 需为非空数组，每项需含 type（word/problem）和 content')
       }
-      const res = await request<{ added: number; skipped: number }>('/api/mistakes', {
+      const res = await apiRequest<{ added: number; skipped: number }>('/api/mistakes', {
         method: 'POST',
         body: JSON.stringify({
           bookId: ctx.bookId,

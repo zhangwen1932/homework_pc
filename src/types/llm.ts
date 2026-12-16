@@ -3,7 +3,6 @@
 export interface LlmStatus {
   configured: boolean
   model: string
-  baseUrl: string
 }
 
 export interface ToolCall {
@@ -32,12 +31,10 @@ export interface LlmReply {
   toolCalls: ToolCall[]
 }
 
-/** /api/llm/chat 响应体（含代理错误包装与 OpenAI choices 两种形态） */
+/** /api/llm/chat 响应体（统一错误信封 + OpenAI choices 两种形态） */
 export interface LlmChatPayload {
   ok?: boolean
-  reason?: string
-  message?: string
-  error?: { message?: string }
+  error?: { code?: string; message?: string }
   choices?: Array<{
     message?: {
       content?: string | null
