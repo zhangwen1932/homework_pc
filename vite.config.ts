@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     // 开发模式同样走后端（模型配置存于 SQLite，由后端注入，保证行为与生产一致）
     proxy: {
-      '/api': 'http://localhost:3001',
+      '/api': 'https://homework-api.shiningray.cn',
     },
   },
   build: {
