@@ -17,6 +17,13 @@ export default function MistakeBook({ bookId, bookName }: MistakeBookProps) {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (!bookId) {
+      // 尚未选中作业本：不发请求，提示先选择
+      setMistakes([])
+      setLoaded(true)
+      setError('')
+      return
+    }
     let alive = true
     const sync = () => {
       if (alive) setMistakes(mistakeStore.getByBook(bookId))

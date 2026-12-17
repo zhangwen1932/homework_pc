@@ -1,6 +1,7 @@
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { Alert, Button, Form, Input } from 'antd'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { auth } from '../lib/auth'
 import type { AccountIdentity } from '../types'
 
@@ -9,15 +10,18 @@ interface LoginValues {
   password: string
 }
 
-/** 共享登录页（任务 8.4）：孩子端与家长端入口都先经它建立会话 */
+/** 共享登录页（任务 8.4）：孩子端、家长端与管理端入口都先经它建立会话 */
 export default function LoginForm({
   title,
   onSuccess,
   onBack,
+  footer,
 }: {
   title: string
   onSuccess: (account: AccountIdentity) => void
   onBack?: () => void
+  /** 登录卡片底部的附加内容（提示、拒绝信息等） */
+  footer?: ReactNode
 }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -55,6 +59,7 @@ export default function LoginForm({
               返回
             </Button>
           )}
+          {footer}
         </Form>
       </div>
     </div>

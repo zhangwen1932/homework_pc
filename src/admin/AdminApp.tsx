@@ -172,8 +172,25 @@ export default function AdminApp() {
   }, [])
 
   useEffect(() => {
-    if (authState.status === 'authenticated') void load()
+    if (authState.status === 'authenticated') {
+      // 家长视图（每日概览/错题本/作业本）数据来自 store：登录后先刷孩子与作业本列表
+      void bookStore.refresh()
+      void load()
+    }
   }, [authState.status, load])
+
+  /** 家长切换当前孩子后，按该学生重拉有界分页作业数据（近 180 天 ～ 未来 180 天） */
+  useEffect(() => {
+    if (authState.status !== 'authenticated' || !currentStudentId) return
+    const dayMs = 86_400_000
+    const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+    api
+      .get<{ items: HomeworkItem[] }>(
+        `/api/homework?studentId=${encodeURIComponent(currentStudentId)}&from=${fmt(Date.now() - 180 * dayMs)}&to=${fmt(Date.now() + 180 * dayMs)}&limit=100`,
+      )
+      .then((data) => setItems(data.items))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+  }, [authState.status, currentStudentId])
 
   /**
    * 家长核对作业（If-Match 版本前置，任务 8.10）：
