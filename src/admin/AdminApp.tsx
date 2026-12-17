@@ -1,5 +1,5 @@
 import { BookOutlined, CalendarOutlined, DeleteOutlined, EditOutlined, FolderOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Input, Popconfirm, Select, Space, Spin, Table, Tag } from 'antd'
+import { Alert, App, Button, Input, Popconfirm, Select, Space, Spin, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { auth, setAccountScopeHandlers, useAuthState } from '../lib/auth'
@@ -91,12 +91,6 @@ export default function AdminApp() {
   const [status, setStatus] = useState<LlmStatus | null>(null)
   const [config, setConfig] = useState<LlmConfigView | null>(null)
 
-  /** 模型配置表单（上游地址不可配置，任务 8.9） */
-  const [apiKey, setApiKey] = useState('')
-  const [model, setModel] = useState('')
-  const [formTouched, setFormTouched] = useState(false)
-  const [saving, setSaving] = useState(false)
-
   /** 孩子管理：孩子是作业本的上级维度，一个孩子可有多本作业本 */
   const [students, setStudents] = useState<Student[]>([])
   const [bookCounts, setBookCounts] = useState<Record<string, number>>({})
@@ -125,10 +119,13 @@ export default function AdminApp() {
     void auth.refresh()
   }, [])
 
-  /** 孩子账号登录了家长端入口 → 回孩子端 */
+  /** 孩子账号登录了家长端入口 → 回孩子端；管理员 → 去系统管理端（admin-console 任务 6.2） */
   useEffect(() => {
-    if (authState.status === 'authenticated' && authState.account?.role === 'child') {
+    if (authState.status !== 'authenticated') return
+    if (authState.account?.role === 'child') {
       window.location.href = '/'
+    } else if (authState.account?.role === 'admin') {
+      window.location.href = '/console'
     }
   }, [authState])
 
@@ -235,49 +232,6 @@ export default function AdminApp() {
       message.error(err instanceof Error ? err.message : String(err))
     }
   }
-
-  /** 表单未被动过时跟随数据库配置刷新，避免覆盖用户正在编辑的内容 */
-  useEffect(() => {
-    if (!config || formTouched) return
-    setModel(config.model)
-  }, [config, formTouched])
-
-  const saveConfig = useCallback(async () => {
-    const payload: Record<string, string> = {}
-    if (apiKey.trim()) payload.apiKey = apiKey.trim()
-    if (config && model !== config.model) payload.model = model
-    if (!Object.keys(payload).length) {
-      message.info('没有需要保存的修改')
-      return
-    }
-    setSaving(true)
-    try {
-      await api.put('/api/llm/config', payload)
-      setApiKey('')
-      setFormTouched(false)
-      message.success('已保存，配置即时生效')
-      await load()
-    } catch (err) {
-      message.error(`保存失败：${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setSaving(false)
-    }
-  }, [apiKey, config, load, message, model])
-
-  const clearApiKey = useCallback(async () => {
-    setSaving(true)
-    try {
-      await api.put('/api/llm/config', { apiKey: '' })
-      setApiKey('')
-      setFormTouched(false)
-      message.success('已清除 API Key，回退到环境变量配置')
-      await load()
-    } catch (err) {
-      message.error(`清除失败：${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setSaving(false)
-    }
-  }, [load, message])
 
   /** 孩子管理操作 */
   const createStudent = useCallback(async () => {
@@ -742,7 +696,7 @@ export default function AdminApp() {
         <section className="panel">
           <div className="panel-head">
             <h2>模型配置</h2>
-            <p className="panel-sub">API Key 加密保存在数据库，修改即时生效；上游接口地址由服务端环境固定，无需也无法在此修改</p>
+            <p className="panel-sub">配置由系统管理员在管理端维护（admin-console 任务 7.1）；此处为只读状态，上游接口地址由服务端环境固定</p>
           </div>
           <div className="config-body">
             <div className="config-current">
@@ -754,58 +708,11 @@ export default function AdminApp() {
                 {config?.hasApiKey ? (
                   <code>{config.apiKeyPreview}</code>
                 ) : (
-                  <span className="text-muted">未配置（本地模拟模式）</span>
+                  <span className="text-muted">未配置（no_key）</span>
                 )}
               </p>
+              <p className="text-muted">如需更换模型或 Key，请联系系统管理员。</p>
             </div>
-            <Form layout="vertical">
-              <Form.Item
-                label={
-                  <span>
-                    新 API Key
-                    {config?.hasApiKey && <em>（已配置 {config.apiKeyPreview}，留空表示不修改）</em>}
-                  </span>
-                }
-              >
-                <Input.Password
-                  value={apiKey}
-                  placeholder={config?.hasApiKey ? '••••••••' : 'sk-...'}
-                  onChange={(e) => {
-                    setApiKey(e.target.value)
-                    setFormTouched(true)
-                  }}
-                />
-              </Form.Item>
-              <Form.Item label="模型名称">
-                <Input
-                  value={model}
-                  placeholder="gpt-4o-mini"
-                  onChange={(e) => {
-                    setModel(e.target.value)
-                    setFormTouched(true)
-                  }}
-                />
-              </Form.Item>
-              <Space>
-                <Button type="primary" loading={saving} onClick={() => void saveConfig()}>
-                  保存配置
-                </Button>
-                {config?.hasApiKey && (
-                  <Popconfirm
-                    title="清除 API Key"
-                    description="清除后回退到环境变量配置（如已设置）。"
-                    okText="清除"
-                    cancelText="取消"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => void clearApiKey()}
-                  >
-                    <Button danger disabled={saving}>
-                      清除 Key
-                    </Button>
-                  </Popconfirm>
-                )}
-              </Space>
-            </Form>
           </div>
         </section>
       </main>

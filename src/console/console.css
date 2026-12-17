@@ -1,0 +1,212 @@
+/* 系统管理端样式（任务 6.1）：与家长端同设计语言，独立类名避免互相影响 */
+
+:root {
+  --bg: #f4f6fb;
+  --panel: #ffffff;
+  --border: #e5e8f0;
+  --text: #1f2430;
+  --muted: #6b7280;
+  --accent: #4f46e5;
+  --accent-soft: #eef2ff;
+  --radius: 14px;
+  --shadow: 0 10px 30px rgba(31, 36, 48, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 登录门（LoginForm 依赖的类名） ---------- */
+
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.login-wrap.login-loading {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.login-card {
+  width: min(380px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 34px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.console-login-hint {
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---------- 布局 ---------- */
+
+.console {
+  width: 100%;
+  padding: 20px 20px 36px;
+}
+
+.console-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.console-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.console-spacer {
+  flex: 1;
+}
+
+.console-user {
+  color: var(--muted);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.console-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.console-menu {
+  width: 200px;
+  flex-shrink: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 16px;
+}
+
+.console-menu-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.console-menu-item:hover {
+  background: var(--accent-soft);
+}
+
+.console-menu-item.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.console-menu-item.sub {
+  padding-left: 28px;
+  font-size: 13px;
+}
+
+.console-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.console-menu-label {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 9px 12px 3px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.console-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.console-view-title {
+  margin: 4px 0 12px;
+  font-size: 17px;
+}
+
+.console-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.console-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.console-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .console-layout {
+    flex-direction: column;
+  }
+
+  .console-menu {
+    width: 100%;
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .console-menu-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}

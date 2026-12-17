@@ -18,6 +18,7 @@ export default defineConfig({
       input: {
         main: entry('./index.html'),
         admin: entry('./admin.html'),
+        console: entry('./console.html'),
       },
     },
   },

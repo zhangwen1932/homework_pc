@@ -1,6 +1,6 @@
 /** 身份与会话契约类型（与后端 identity-and-access 规格对齐，任务 8.2） */
 
-export type AccountRole = 'parent' | 'child'
+export type AccountRole = 'parent' | 'child' | 'admin'
 
 export interface AccountIdentity {
   accountId: string

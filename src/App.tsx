@@ -16,10 +16,13 @@ export default function App() {
     void auth.refresh()
   }, [])
 
-  /** 家长账号登录了孩子端入口 → 去家长端 */
+  /** 家长账号登录了孩子端入口 → 去家长端；管理员 → 去系统管理端（admin-console 任务 6.2） */
   useEffect(() => {
-    if (authState.status === 'authenticated' && authState.account?.role === 'parent') {
+    if (authState.status !== 'authenticated') return
+    if (authState.account?.role === 'parent') {
       window.location.href = '/admin.html'
+    } else if (authState.account?.role === 'admin') {
+      window.location.href = '/console'
     }
   }, [authState])
 

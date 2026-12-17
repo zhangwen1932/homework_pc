@@ -6,7 +6,7 @@ import {
   LogoutOutlined,
   TeamOutlined,
 } from '@ant-design/icons'
-import { Alert, App, Button, Card, Space, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Space, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableProps } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import { auth, useAuthState } from '../lib/auth'
@@ -94,7 +94,6 @@ function OverviewPanel() {
 /** 系统管理端（admin-console-ops / admin-identity-and-access）：仅 admin 角色可用 */
 export default function ConsoleApp() {
   const authState = useAuthState()
-  const { message } = App.useApp()
   const [view, setView] = useState<ConsoleView>('overview')
   const [dataKind, setDataKind] = useState<DataViewKind>('students')
   /** 非 admin 角色登录后的拒绝提示 */
@@ -157,10 +156,10 @@ export default function ConsoleApp() {
           />
           <Space direction="vertical" style={{ width: '100%', marginTop: 12 }} size="small">
             <Button block onClick={() => void logout()}>登出并切换账号</Button>
-            <Space style={{ width: '100%' }} justify="space-between">
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <a href="/">孩子端</a>
               <a href="/admin">家长端</a>
-            </Space>
+            </div>
           </Space>
         </div>
       </div>
