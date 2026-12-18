@@ -38,11 +38,17 @@ interface HomeworkDetailPageProps {
   id: string
 }
 
-/** 状态 → 下拉选项 */
-const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as HomeworkStatus[]).map((value) => ({
-  value,
-  label: STATUS_LABELS[value],
-}))
+/** 状态流转白名单（与后端 homework-service LEGAL_TRANSITIONS 对齐）：done 之外只能流向合法目标态 */
+const LEGAL_TRANSITIONS: Record<HomeworkStatus, HomeworkStatus[]> = {
+  todo: ['doing', 'done'],
+  doing: ['paused', 'done'],
+  paused: ['doing', 'done'],
+  done: [], // done → todo 仅经家长打回（verifyAction=redo）
+}
+
+/** 编辑弹窗状态下拉：当前状态 + 合法目标态（白名单外后端 409，不让用户选到必炸项） */
+const statusOptionsFor = (status: HomeworkStatus) =>
+  [status, ...LEGAL_TRANSITIONS[status]].map((value) => ({ value, label: STATUS_LABELS[value] }))
 
 /** 单条作业最多上传 9 张图片 */
 const MAX_IMAGES = 9
@@ -228,6 +234,8 @@ function EditModal({
   const { message } = AntdApp.useApp()
   const [form] = Form.useForm<HomeworkFormValues>()
   const [saving, setSaving] = useState(false)
+  /** 计时进行中（含休息暂停）：用时由服务端计算，客户端不可读写 actualMinutes */
+  const timingInProgress = Boolean(item.startedAt) && item.status !== 'done'
 
   /** 每次打开时用最新数据回填表单 */
   useEffect(() => {
@@ -263,7 +271,8 @@ function EditModal({
         status: values.status,
         date: values.date.format('YYYY-MM-DD'),
         estimatedMinutes: values.estimatedMinutes ?? null,
-        actualMinutes: values.actualMinutes ?? null,
+        // 计时进行中不发 actualMinutes 键：null 也算客户端覆盖，后端守卫一律 409；收尾用时由服务端写入
+        ...(timingInProgress ? {} : { actualMinutes: values.actualMinutes ?? null }),
         // 空字符串表示清空备注
         note: values.note?.trim() ?? '',
         // undefined → null 表示清空全部图片
@@ -302,7 +311,7 @@ function EditModal({
           <Input placeholder="如：口算第 12 页" />
         </Form.Item>
         <Form.Item name="status" label="状态" rules={[{ required: true }]}>
-          <Select options={STATUS_OPTIONS} />
+          <Select options={statusOptionsFor(item.status)} />
         </Form.Item>
         <Form.Item name="date" label="日期" rules={[{ required: true, message: '请选择日期' }]}>
           <DatePicker style={{ width: '100%' }} allowClear={false} />
@@ -310,8 +319,12 @@ function EditModal({
         <Form.Item name="estimatedMinutes" label="预计用时（分钟）">
           <InputNumber min={1} max={600} style={{ width: '100%' }} placeholder="留空表示未设置" />
         </Form.Item>
-        <Form.Item name="actualMinutes" label="实际用时（分钟）">
-          <InputNumber min={1} max={600} style={{ width: '100%' }} placeholder="留空表示未设置" />
+        <Form.Item
+          name="actualMinutes"
+          label="实际用时（分钟）"
+          {...(timingInProgress ? { extra: '计时进行中，用时由服务端计算，完成后自动回填' } : {})}
+        >
+          <InputNumber min={1} max={600} style={{ width: '100%' }} placeholder="留空表示未设置" disabled={timingInProgress} />
         </Form.Item>
         <Form.Item name="note" label="备注">
           <Input.TextArea rows={2} placeholder="可留空" maxLength={200} />
