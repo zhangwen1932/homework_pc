@@ -1,6 +1,7 @@
 import type { CompletionType, DailySummary, HomeworkItem, HomeworkStatus, ToolContext, ToolSchema, ToolTraceItem } from '../types'
 import { humanizeMinutes } from './date'
 import { apiRequest } from './api'
+import { auth } from './auth'
 import { homeworkStore, mistakeStore, uid } from './store'
 
 export const STATUS_LABELS: Record<HomeworkStatus, string> = {
@@ -215,13 +216,25 @@ async function toolById(name: string, args: Record<string, unknown>, ctx: ToolCo
       if (!targets.length) {
         return makeTrace(name, { ...args, date }, false, `${date} 没有找到匹配的作业，可以先用 list_homework 看一下`)
       }
-      const changes: Partial<HomeworkItem> = {}
+      const changes: Partial<HomeworkItem> & { verifyAction?: 'redo' } = {}
       if (status) changes.status = status
       if (hasActual) changes.actualMinutes = Math.round(actual)
       if (note !== undefined) changes.note = note
       if (hasCompletionType) changes.completionType = completionType
+      // 撤销已完成 = 家长打回重做（后端白名单 done → todo 仅经 redo，直接改 status 会 409）
+      if (status === 'todo') {
+        if (auth.account?.role !== 'parent') {
+          return makeTrace(name, args, false, '已完成的作业需要家长打回重做，请联系家长操作')
+        }
+        if (targets.some((item) => item.status === 'done')) {
+          delete changes.status
+          changes.verifyAction = 'redo'
+        }
+      }
       for (const item of targets) {
-        await homeworkStore.patch(item.id, changes)
+        // 单条打回（混合批次里非 done 的仍走普通 status 流转）
+        const patchChanges = item.status === 'done' && changes.verifyAction ? { ...changes, status: undefined } : changes
+        await homeworkStore.patch(item.id, patchChanges)
       }
       const parts: string[] = []
       if (status) {

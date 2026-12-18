@@ -16,6 +16,7 @@ import {
 import dayjs from 'dayjs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { humanizeMinutes, todayKey } from '../../lib/date'
+import { useAccount } from '../../lib/auth'
 import { navigate, paths } from '../../lib/router'
 import { apiRequest } from '../../lib/api'
 import { bookStore, homeworkStore, useBooks, useCurrentBookId, useCurrentStudentId, useHomeworkDates, useHomeworkVersion, useStudents } from '../../lib/store'
@@ -98,6 +99,8 @@ export default function HomeworkBoard({
   const done = items.filter((item) => item.status === 'done').length
   const rate = items.length ? Math.round((done / items.length) * 100) : 0
   const minutes = items.reduce((sum, item) => sum + (item.actualMinutes ?? item.redoMinutes ?? 0), 0)
+  /** 撤销已完成 = 家长打回重做（后端仅家长可走 redo），孩子不显示该按钮 */
+  const isParent = useAccount()?.role === 'parent'
   /** 哪些日期有数据（日历圈注） */
   const dateCounts = useHomeworkDates()
 
@@ -232,7 +235,7 @@ export default function HomeworkBoard({
           </Button>,
         ]
       : []),
-    ...(item.status === 'done'
+    ...(item.status === 'done' && isParent
       ? [
           <Button key="undo" size="small" onClick={() => onAction('update_homework', { id: item.id, status: 'todo' })}>
             撤销

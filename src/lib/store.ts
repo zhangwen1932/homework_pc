@@ -342,6 +342,8 @@ export const homeworkStore = {
       estimatedMinutes?: number | null
       actualMinutes?: number | null
       images?: string[] | null
+      /** 家长打回重做（done → todo 的唯一合法路径，后端留痕 redo 统计）；孩子提交会被 403 */
+      verifyAction?: 'redo'
     },
   ): Promise<HomeworkItem> {
     try {
