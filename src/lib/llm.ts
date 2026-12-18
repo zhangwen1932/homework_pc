@@ -48,6 +48,13 @@ export async function chatWithTools(messages: LlmMessage[], tools: unknown[], si
 
   return {
     content: typeof message.content === 'string' ? message.content : '',
-    toolCalls: Array.isArray(message.tool_calls) ? message.tool_calls : [],
+    /** 上游回包可能夹带 index 等非协议字段（部分供应商）；只保留 id/type/function，避免二轮回传被网关 schema 拒收 */
+    toolCalls: Array.isArray(message.tool_calls)
+      ? message.tool_calls.map((call) => ({
+          id: call.id,
+          type: 'function' as const,
+          function: { name: call.function.name, arguments: call.function.arguments },
+        }))
+      : [],
   }
 }
